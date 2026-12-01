@@ -6,8 +6,8 @@
 const T=window.Trilha,esc=T.esc;
 
 // em cima, o que ela usa em todo caso; ao lado, recursos que entram só quando fazem sentido
-const MAIN=[["anamnese","Anamnese"],["metas","Metas (LDM)"],["formulacao","Formulação"],["conceit","Conceitualização"],["plano","Plano de tratamento"],["prontuario","Prontuário"],["notas","Notas de sessão"]];
-const EXTRA=[["ativacao","Ativação comportamental"],["tarefa","Tarefa gradativa"],["vida","Linha da vida"],["valores","Valores"],["distorcoes","Distorções"],["cartas","Cartas de intimidade"],["ia","Apoio da IA"]];
+const MAIN=[["anamnese","Anamnese"],["metas","Metas (LDM)"],["formulacao","Formulação"],["conceit","Conceitualização"],["plano","Plano de tratamento"],["prontuario","Prontuário"],["notas","Notas de sessão"],["supervisao","Supervisões"]];
+const EXTRA=[["ativacao","Ativação comportamental"],["humor","Diário do humor"],["tarefa","Tarefa gradativa"],["vida","Linha da vida"],["valores","Valores"],["distorcoes","Distorções"],["cartas","Cartas de intimidade"],["ia","Apoio da IA"]];
 const SECTIONS=[...MAIN,...EXTRA];
 
 const ANAMNESE=window.TRILHA_ANAMNESE;
@@ -110,7 +110,7 @@ const lines=s=>str(s).split(/\r?\n/).map(x=>x.replace(/^\s*(?:[-•*]|\d+[.)])\s
 function blank(){
   return {v:1,anamnese:{},vida:{infancia:[],adolescencia:[],adulta:[],historia:""},metas:[],valores:{atual:{},medicoes:[]},
     distorcoes:{},conceit:{situacoes:[{},{},{}]},formulacao:{},ia:{},prontuario:{sessoes:[]},anamnese_paciente:{},anamnese_recebida:null,
-    tarefa:{titulo:"",degraus:[]},notas:{itens:[]},nomes:[],nao_nomes:[],
+    tarefa:{titulo:"",degraus:[]},notas:{itens:[]},supervisao:{itens:[]},nomes:[],nao_nomes:[],
     cartas:{fase:"f1",feitas:{},ocultas:[],editadas:{},proprias:[]},
     plano:{fases:[["f1","Fase inicial"],["f2","Fase intermediária"],["f3","Fase final"]].map(([id,nome])=>({id,nome,porque:"",itens:[]})),sugestoes:[]}};
 }
@@ -137,6 +137,7 @@ function normalize(raw){
   b.prontuario={...obj(d.prontuario),sessoes:arr(obj(d.prontuario).sessoes).map(obj)};
   const tg=obj(d.tarefa);b.tarefa={titulo:tg.titulo||"",degraus:arr(tg.degraus).map(obj)};
   b.notas={itens:arr(obj(d.notas).itens).map(obj).map(n=>({...n,sugestoes:arr(n.sugestoes).map(obj)}))};
+  b.supervisao={itens:arr(obj(d.supervisao).itens).map(obj).map(x=>x.id?x:{...x,id:uid("sv")})};
   b.anamnese_paciente=obj(d.anamnese_paciente);b.anamnese_recebida=d.anamnese_recebida||null;
   b.nomes=arr(d.nomes).map(str).filter(Boolean);b.nao_nomes=arr(d.nao_nomes).map(str).filter(Boolean);
   const ca=obj(d.cartas);
@@ -212,8 +213,10 @@ function progress(d,k){
   if(k==="formulacao")return filled(FORMULACAO.map(([x])=>fval(d,x)))+"/"+FORMULACAO.length;
   if(k==="ia")return str(d.ia.resposta)?"resposta salva":"—";
   if(k==="notas"){const n=d.notas.itens.length;return n?n+" nota"+(n>1?"s":""):"nenhuma nota";}
+  if(k==="supervisao"){const n=d.supervisao.itens.length;return n?n+(n>1?" supervisões":" supervisão"):"nenhuma";}
   if(k==="tarefa"){const g=d.tarefa.degraus.filter(x=>str(x.texto)),f=g.filter(x=>x.feito).length;return g.length?g.length+" degrau"+(g.length>1?"s":"")+(f?" · "+f+" feito"+(f>1?"s":""):""):"vazia";}
   if(k==="ativacao")return C.ctx&&C.ctx.ativacao?C.ctx.ativacao.progress():"";
+  if(k==="humor")return C.ctx&&C.ctx.humor?C.ctx.humor.progress():"";
   if(k==="cartas"){
     const n=Object.keys(d.cartas.feitas).length,f=CARTAS.fases.findIndex(x=>x.id===d.cartas.fase)+1||1;
     return n||f>1?"fase "+f+(n?" · "+n+" feita"+(n>1?"s":""):""):"";
@@ -361,6 +364,9 @@ function delBtn(path,label){
   return '<button class="'+(on?"btn warn cx-small":"icon-btn")+' cx-noprint" data-cx="del" data-arg="'+path+'" aria-label="'+esc(label)+'">'+(on?"Apagar?":"×")+'</button>';
 }
 const tag=(t,cls)=>'<span class="cx-tag'+(cls?" "+cls:"")+'">'+t+'</span>';
+// pegador para arrastar e mudar a ordem (o item fica num elemento com data-cxitem, dentro da lista)
+const GRIP='<svg viewBox="0 0 10 16" width="10" height="16" aria-hidden="true"><g fill="currentColor"><circle cx="2.5" cy="3" r="1.4"/><circle cx="7.5" cy="3" r="1.4"/><circle cx="2.5" cy="8" r="1.4"/><circle cx="7.5" cy="8" r="1.4"/><circle cx="2.5" cy="13" r="1.4"/><circle cx="7.5" cy="13" r="1.4"/></g></svg>';
+function dragBtn(lista,i,nome){return '<button type="button" class="cx-drag cx-noprint" data-cxdrag="'+lista+'" data-idx="'+i+'" aria-label="Mudar a ordem da '+nome+': arraste, ou use as setas para cima e para baixo" title="Arraste para mudar a ordem">'+GRIP+'</button>';}
 
 /* ---------- seções ---------- */
 function anamneseHTML(){
@@ -520,9 +526,9 @@ function planoHTML(){
               delBtn(q,"Apagar item")+'</div>'+
               ta(q+".texto","O que trabalhar",2)+
               (it.feito&&it.data?'<span class="hint">Concluído em '+fmtDate(it.data)+'</span>':'')+'</div>'+
-            '<div class="cx-pl-tecs"><ul class="cx-pl-tec-lista">'+arr(it.tecnicas).map((x,k)=>{
+            '<div class="cx-pl-tecs"><ul class="cx-pl-tec-lista">'+arr(it.tecnicas).map((x,k,todas)=>{
               const w=q+".tecnicas."+k;
-              return '<li class="cx-pl-tec'+(x.feito?" done":"")+'"><button class="cx-check" data-cx="done" data-arg="'+w+'" aria-pressed="'+!!x.feito+'" aria-label="Técnica feita"'+(x.feito&&x.data?' title="Feita em '+fmtDate(x.data)+'"':'')+'>✓</button>'+
+              return '<li class="cx-pl-tec'+(x.feito?" done":"")+'" data-cxitem>'+(todas.length>1?dragBtn(q+".tecnicas",k,"técnica"):"")+'<button class="cx-check" data-cx="done" data-arg="'+w+'" aria-pressed="'+!!x.feito+'" aria-label="Técnica feita"'+(x.feito&&x.data?' title="Feita em '+fmtDate(x.data)+'"':'')+'>✓</button>'+
                 ta(w+".texto","Técnica",1)+(x.feito&&x.data?'<span class="cx-pl-data">'+fmtShort(x.data)+'</span>':'')+delBtn(w,"Apagar técnica")+'</li>';
             }).join("")+'</ul>'+
             '<button class="btn ghost cx-small cx-noprint" data-cx="plan-tec" data-arg="'+q+'">+ Técnica</button></div></div>';
@@ -841,9 +847,11 @@ async function dictMode(){
 }
 // onde o ditado escreve: anotações de uma sessão do prontuário ou texto de uma nota de sessão
 function dictAlvo(d,sid){
-  // só nas notas de sessão (o prontuário guarda só a evolução)
+  // nas notas de sessão e nas supervisões (o prontuário guarda só a evolução)
   const i=d.notas.itens.findIndex(x=>x.id===sid);
-  return i>=0?{o:d.notas.itens[i],k:"texto",path:"notas.itens."+i+".texto"}:null;
+  if(i>=0)return {o:d.notas.itens[i],k:"texto",path:"notas.itens."+i+".texto"};
+  const j=d.supervisao.itens.findIndex(x=>x.id===sid);
+  return j>=0?{o:d.supervisao.itens[j],k:"texto",path:"supervisao.itens."+j+".texto"}:null;
 }
 function dictAppend(pid,sid,text){
   text=String(text||"").trim();if(!text)return;
@@ -1483,6 +1491,27 @@ function ntResumoTxt(n){
   const t=str(n.texto)||str(n.pauta);if(!t)return "Nota vazia.";
   const l=t.replace(/\s*\n+\s*/g," · ");return l.length>220?l.slice(0,220).replace(/\s+\S*$/,"")+"…":l;
 }
+/* Supervisões do caso: o que ela levou, o que a supervisão orientou e o que vai aplicar. Só para ela: não vai para a IA,
+   para o prontuário nem para o app da paciente. */
+function supervisaoHTML(){
+  const d=D(),its=d.supervisao.itens.map((x,i)=>({x,i})).sort((a,b)=>str(b.x.data).localeCompare(str(a.x.data))||b.i-a.i);
+  return '<p class="hint">Anotações das supervisões deste caso: o que você levou, o que foi orientado e o que vai aplicar nas próximas sessões. Ficam só aqui: não vão para a IA, para o prontuário nem para o app da paciente.</p>'+
+    '<div class="btns cx-noprint"><button class="btn" data-cx="sv-new">+ Nova supervisão</button></div>'+
+    its.map(({x,i})=>{
+      const p="supervisao.itens."+i;
+      return '<div class="panel cx-sessao cx-sv" id="sv-'+esc(x.id)+'"><div class="cx-meta-head">'+
+          '<b class="cx-grow">'+(x.data?"Supervisão de "+fmtDate(x.data):"Supervisão sem data")+'</b>'+
+          inp(p+".data","date","",' aria-label="Data da supervisão" style="width:auto"')+delBtn(p,"Apagar supervisão")+'</div>'+
+        field("Com quem",inp(p+".com","text","Supervisora, grupo de supervisão…",' maxlength="120"'),"cx-sv-com")+
+        field("O que levei",ta(p+".levei","Dúvidas, situações da sessão, o que estava difícil…",2))+
+        field("Orientações da supervisão",ta(p+".texto","O que foi discutido e orientado…"+(SR?" Ou dite pelo microfone.":""),5))+
+        dictHTML(x)+
+        field("O que vou aplicar",ta(p+".aplicar","Técnicas, cuidados e encaminhamentos para as próximas sessões…",2))+
+        (SR?'<div class="btns cx-noprint">'+dictBtn(x)+'</div>':'')+
+      '</div>';
+    }).join("")+
+    (its.length?'':'<div class="panel"><p class="hint">Nenhuma supervisão anotada ainda.</p></div>');
+}
 function notasHTML(){
   const d=D(),ns=ntOrder(d);
   return '<p class="hint">Suas anotações de cada sessão, do jeito que você escreve. Cada nota tem a <b>pauta</b> (o que você já pensou levar), as <b>anotações da sessão</b> e o que fica <b>para a próxima</b>; a nota nova já começa com o que você deixou para ela. <b>Levar para as outras abas</b>: a IA lê as anotações (com os nomes trocados antes de enviar), sugere o que vai para a Formulação, a Conceitualização, as Metas e a Linha da vida, e escreve o <b>prontuário da sessão</b>. Também dá para <b>importar um Word ou PDF</b>: o texto vira uma nota e segue o mesmo caminho.</p>'+
@@ -1958,7 +1987,12 @@ function ativacaoHTML(){
   return '<p class="hint">A trilha de reforçadores dela: pontos, o que fez hoje, a evolução de cada atividade da hierarquia e os reforçadores. Em <b>Configurar</b> ficam os reforçadores, as atividades, a comemoração e os pontos.</p>'+
     '<div class="cx-ativacao">'+(C.ctx&&C.ctx.ativacao?C.ctx.ativacao.html():"")+'</div>';
 }
-const RENDER={ativacao:ativacaoHTML,cartas:cartasHTML,tarefa:tarefaHTML,notas:notasHTML,prontuario:prontuarioHTML,ia:iaHTML,anamnese:anamneseHTML,vida:vidaHTML,metas:metasHTML,valores:valoresHTML,distorcoes:distorcoesHTML,conceit:conceitHTML,plano:planoHTML,formulacao:formulacaoHTML};
+// Diário do humor: os dados são do dia a dia dela (tabela days), por isso a tela vem do painel (admin.js), como a Ativação
+function humorHTML(){
+  return '<p class="hint">Como ela se sentiu em cada dia: uma carinha de 1 (muito mal) a 5 (muito bem), as emoções e, se ela quiser, o que aconteceu. Compare os meses e veja os dias mais difíceis.</p>'+
+    '<div class="cx-ativacao">'+(C.ctx&&C.ctx.humor?C.ctx.humor.html():"")+'</div>';
+}
+const RENDER={humor:humorHTML,supervisao:supervisaoHTML,ativacao:ativacaoHTML,cartas:cartasHTML,tarefa:tarefaHTML,notas:notasHTML,prontuario:prontuarioHTML,ia:iaHTML,anamnese:anamneseHTML,vida:vidaHTML,metas:metasHTML,valores:valoresHTML,distorcoes:distorcoesHTML,conceit:conceitHTML,plano:planoHTML,formulacao:formulacaoHTML};
 
 function navHTML(list){
   const d=D(),pend=ntPorAba(d);
@@ -2022,7 +2056,7 @@ function render(){
 /* ---------- imprimir / PDF: ela escolhe as partes (uma só, várias ou tudo) ---------- */
 // partes que dá para imprimir, na ordem do PDF (o prontuário, que tem o próprio formato, vai por último)
 function printables(){
-  const d=D(),fora=new Set(["ativacao","tarefa","cartas","notas","prontuario"]);
+  const d=D(),fora=new Set(["ativacao","humor","tarefa","cartas","notas","supervisao","prontuario"]);
   return [...SECTIONS.filter(([k])=>!fora.has(k)&&(k!=="ia"||str(d.ia.resposta))),["prontuario","Prontuário"]];
 }
 const printAllKeys=()=>printables().map(([k])=>k).filter(k=>k!=="prontuario");
@@ -2122,6 +2156,47 @@ document.addEventListener("input",e=>{
   const mm=/^metas\.(\d+)\.(meta|dificuldade)$/.exec(t.dataset.cp);if(mm)plSincMeta(D(),D().metas[+mm[1]]);
   if(t.dataset.cp.startsWith("tarefa."))tgRedraw();
 });
+/* arrastar para mudar a ordem: segura o pegador e arrasta (mouse ou dedo); no teclado, setas para cima e para baixo */
+const ARR={g:null};
+function moverNaLista(path,de,para){
+  const l=getPath(D(),path);if(!Array.isArray(l)||de===para||de<0||para<0||de>=l.length||para>=l.length)return false;
+  const [x]=l.splice(de,1);l.splice(para,0,x);schedule();return true;
+}
+const itensDe=box=>[...box.children].filter(x=>x.matches("[data-cxitem]"));
+document.addEventListener("pointerdown",e=>{
+  const h=e.target.closest&&e.target.closest("[data-cxdrag]");if(!h||!inRoot(h)||e.button>0||!D())return;
+  const item=h.closest("[data-cxitem]"),box=item&&item.parentElement;if(!box)return;
+  e.preventDefault();
+  ARR.g={h,item,box,path:h.dataset.cxdrag,de:itensDe(box).indexOf(item),id:e.pointerId};
+  try{h.setPointerCapture(e.pointerId);}catch(_){}
+  item.classList.add("cx-arrastando");document.body.classList.add("cx-arrastando-on");
+});
+document.addEventListener("pointermove",e=>{
+  const g=ARR.g;if(!g||e.pointerId!==g.id)return;
+  e.preventDefault();
+  const outros=itensDe(g.box).filter(x=>x!==g.item);
+  const antes=outros.find(x=>{const r=x.getBoundingClientRect();return e.clientY<r.top+r.height/2;});
+  if(antes){if(g.item.nextElementSibling!==antes)g.box.insertBefore(g.item,antes);}
+  else if(outros.length&&itensDe(g.box).pop()!==g.item)outros[outros.length-1].after(g.item);
+  // perto da borda da tela, rola junto
+  if(e.clientY<70)window.scrollBy(0,-14);else if(e.clientY>window.innerHeight-70)window.scrollBy(0,14);
+});
+function soltar(e,cancelou){
+  const g=ARR.g;if(!g||e.pointerId!==g.id)return;ARR.g=null;
+  g.item.classList.remove("cx-arrastando");document.body.classList.remove("cx-arrastando-on");
+  const para=itensDe(g.box).indexOf(g.item);
+  if(!cancelou&&para!==g.de&&moverNaLista(g.path,g.de,para)){render();focusFirst('[data-cxdrag="'+g.path+'"][data-idx="'+para+'"]');}
+  else if(para!==g.de)render(); // volta o que só mudou na tela
+}
+document.addEventListener("pointerup",e=>soltar(e,false));
+document.addEventListener("pointercancel",e=>soltar(e,true));
+document.addEventListener("keydown",e=>{
+  const h=e.target.closest&&e.target.closest("[data-cxdrag]");if(!h||!inRoot(h)||!D())return;
+  if(e.key!=="ArrowUp"&&e.key!=="ArrowDown")return;
+  e.preventDefault();
+  const de=Number(h.dataset.idx),para=de+(e.key==="ArrowUp"?-1:1),path=h.dataset.cxdrag;
+  if(moverNaLista(path,de,para)){render();focusFirst('[data-cxdrag="'+path+'"][data-idx="'+para+'"]');}
+});
 // Esc fecha a tela cheia das cartas
 document.addEventListener("keydown",e=>{
   if(e.key==="Escape"&&C.cartasFull&&C.sec==="cartas"&&D()){C.cartasFull=false;render();focusFirst('[data-cx="cartas-tela"]');}
@@ -2162,7 +2237,7 @@ document.addEventListener("click",async e=>{
   if(!d)return;
   // alterações não salvas no Configurar da Ativação comportamental: salvar ou descartar antes de sair
   if(act==="sec"&&C.sec==="ativacao"&&arg!=="ativacao"&&C.ctx.ativacao&&C.ctx.ativacao.dirty&&C.ctx.ativacao.dirty()){T.toast("Salve ou descarte as alterações da Configuração antes de sair.");return;}
-  if(act==="sec"){C.sec=arg;C.printPick=null;if(arg==="ia")C.iaDraft=null;render();if(arg==="ativacao"&&C.ctx.ativacao)C.ctx.ativacao.refresh();const r=document.getElementById("case-root");if(r&&r.getBoundingClientRect().top<0)r.scrollIntoView();return;}
+  if(act==="sec"){C.sec=arg;C.printPick=null;if(arg==="ia")C.iaDraft=null;render();if((arg==="ativacao"||arg==="humor")&&C.ctx.ativacao)C.ctx.ativacao.refresh();const r=document.getElementById("case-root");if(r&&r.getBoundingClientRect().top<0)r.scrollIntoView();return;}
   if(act==="print"){
     // abre a escolha já marcando a parte aberta (se der para imprimir) ou a formulação inteira
     C.printPick=C.printPick?null:printables().some(([k])=>k===C.sec)?[C.sec]:printAllKeys();
@@ -2413,6 +2488,12 @@ document.addEventListener("click",async e=>{
     const fica=d.notas.itens.filter(x=>!grupo.includes(x));d.notas.itens.splice(0,d.notas.itens.length,...fica);
     const {novas,ss}=ntCriarNotas(d,texto,ref,ntBaseArq(n),fixas);
     schedule();render();ntMostra(novas);T.toast(ntAvisoSessoes(ss));return;
+  }
+  if(act==="sv-new"){
+    const x={id:uid("sv"),data:T.todayKey(),com:"",levei:"",texto:"",aplicar:""};
+    // quem supervisiona costuma ser a mesma pessoa: já vem preenchido com a última
+    const ult=[...d.supervisao.itens].sort((a,b)=>str(b.data).localeCompare(str(a.data))).find(z=>str(z.com));if(ult)x.com=str(ult.com);
+    d.supervisao.itens.push(x);schedule();render();focusFirst('[data-cp="supervisao.itens.'+(d.supervisao.itens.length-1)+'.levei"]');return;
   }
   if(act==="nt-new"){
     // a pauta já vem com o que ela deixou "para a próxima sessão" na nota anterior

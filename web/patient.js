@@ -2,17 +2,21 @@
 (function(){
 "use strict";
 const T=window.Trilha,CFG=window.TRILHA_CONFIG;
-const K_TOKEN="trilha.token",K_CACHE="trilha.cache",K_PENDING="trilha.pending",K_PENDING_CEL="trilha.pendingCelebrated",K_CARTAS="trilha.cartas";
+const K_TOKEN="trilha.token",K_CACHE="trilha.cache",K_PENDING="trilha.pending",K_PENDING_CEL="trilha.pendingCelebrated",K_CARTAS="trilha.cartas",K_PENDING_HUMOR="trilha.pendingHumor";
 
 const S={
   token:null,name:"",config:T.normConfig(T.EMPTY_CONFIG),days:{},realidade:{},offset:0,celebrated:{},
-  loaded:false,tab:"hoje",viewDate:T.todayKey(),pending:{},online:true
+  loaded:false,tab:"hoje",viewDate:T.todayKey(),pending:{},online:true,
+  humor:{},pendingHumor:{},hmDia:T.todayKey(),hmDraft:null // Diário do humor: registros por dia, o que falta enviar e o que ela está escolhendo
 };
+const normHumores=o=>{const out={};for(const k in (o||{})){const h=T.normHumor(o[k]);if(h)out[k]=h;}return out;};
+// o que ainda não foi enviado vale mais que o servidor (null = ela apagou o registro do dia)
+function comPendentesHumor(base){const out={...base};for(const k in S.pendingHumor){if(S.pendingHumor[k])out[k]=S.pendingHumor[k];else delete out[k];}return out;}
 
 /* ---------- armazenamento local ---------- */
 function lsGet(k,fb){try{const v=localStorage.getItem(k);return v==null?fb:JSON.parse(v);}catch(e){return fb;}}
 function lsSet(k,v){try{localStorage.setItem(k,JSON.stringify(v));}catch(e){}}
-function cacheState(){lsSet(K_CACHE,{token:S.token,name:S.name,config:S.config,days:S.days,realidade:S.realidade,offset:S.offset,celebrated:S.celebrated});}
+function cacheState(){lsSet(K_CACHE,{token:S.token,name:S.name,config:S.config,days:S.days,realidade:S.realidade,humor:S.humor,offset:S.offset,celebrated:S.celebrated});}
 
 /* ---------- Supabase (REST/RPC) ---------- */
 async function rpc(fn,args){
@@ -39,6 +43,7 @@ async function load(){
   S.celebrated=pendingCel!==null?pendingCel:(st.celebrated||{});
   S.days=Object.assign({},st.days||{},pendingDays());
   S.realidade=Object.assign({},st.realidade||{},pendingRealidade());
+  S.humor=comPendentesHumor(normHumores(st.humor));
   S.loaded=true;cacheState();
   trySaveCelebrated();
   return true;
@@ -57,10 +62,17 @@ async function flush(){
       if(S.pending[k]===entry)delete S.pending[k];
       lsSet(K_PENDING,S.pending);
     }
+    for(const k of Object.keys(S.pendingHumor)){
+      const h=S.pendingHumor[k];
+      try{const ok=await rpc("patient_set_humor",{p_token:S.token,p_day:k,p_humor:h});if(ok===false)throw new Error("token");}
+      catch(e){if(!/^HTTP 4/.test(e.message))throw e;} // recusado pelo banco (diário fechado, dia antigo): não adianta tentar de novo
+      if(S.pendingHumor[k]===h)delete S.pendingHumor[k];
+      lsSet(K_PENDING_HUMOR,S.pendingHumor);
+    }
     S.online=true;
   }catch(e){S.online=false;}
   flushing=false;renderSync();
-  if(Object.keys(S.pending).length&&S.online)flush(); // marcou mais algo durante o envio
+  if((Object.keys(S.pending).length||Object.keys(S.pendingHumor).length)&&S.online)flush(); // marcou mais algo durante o envio
 }
 
 /* ---------- notificações ---------- */
@@ -183,9 +195,40 @@ function renderInstall(){
 /* ---------- telas ---------- */
 const CHECK='<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3.2 3L13 4.5" fill="none" stroke="var(--accent-ink)" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 function renderSync(){
-  const n=Object.keys(S.pending).length;
+  const n=Object.keys(S.pending).length+Object.keys(S.pendingHumor).length;
   document.getElementById("sync").textContent=n?(S.online?"Salvando…":"Sem internet. Suas marcações ficam guardadas e são enviadas quando a conexão voltar."):"";
 }
+/* ---------- Diário do humor (a psicóloga libera no painel): como ela se sentiu no dia ---------- */
+function hmAtual(){
+  const k=S.hmDia;
+  if(!S.hmDraft||S.hmDraft.dia!==k){const x=S.humor[k];S.hmDraft={dia:k,n:x?x.n:null,e:x?[...x.e]:[],t:x?x.t:""};}
+  return S.hmDraft;
+}
+const hmIgual=(a,b)=>!!a&&!!b&&a.n===b.n&&a.t===b.t&&a.e.length===b.e.length&&a.e.every(x=>b.e.includes(x));
+function humorHTML(){
+  const k=S.hmDia,t=T.todayKey(),f=hmAtual(),salvo=S.humor[k],ok=hmIgual(f,salvo);
+  let tira="";for(let i=13;i>=0;i--){const d=T.shiftKey(t,-i),x=S.humor[d];
+    tira+='<div class="hm-dia'+(d===k?" sel":"")+'" title="'+T.esc(T.dayLabel(d)+(x?": "+T.humorLabel(x.n):""))+'">'+(x?T.humorFace(x.n,22):'<span class="hm-vazio"></span>')+'<span>'+T.keyDate(d).getDate()+'</span></div>';}
+  return '<div class="daybar"><button class="navbtn" data-hm-dia="-1" aria-label="Dia anterior" '+(k<=T.shiftKey(t,-6)?"disabled":"")+'>‹</button>'+
+      '<div style="text-align:center"><h2>'+T.esc(T.dayLabel(k))+'</h2><div class="muted" style="font-size:14px">'+(salvo?"Registrado: "+T.esc(T.humorLabel(salvo.n).toLowerCase()):"Sem registro neste dia")+'</div></div>'+
+      '<button class="navbtn" data-hm-dia="1" aria-label="Próximo dia" '+(k>=t?"disabled":"")+'>›</button></div>'+
+    '<div class="panel hm-form"><h3 style="margin:0">Como você se sentiu?</h3>'+
+      '<div class="hm-faces" role="radiogroup" aria-label="Como você se sentiu">'+T.HUMOR.map(([v,l])=>
+        '<button type="button" class="hm-opc" role="radio" data-hm-n="'+v+'" aria-checked="'+(f.n===v)+'">'+T.humorFace(v,40)+'<span>'+l+'</span></button>').join("")+'</div>'+
+      '<span class="eyebrow">Emoções (pode escolher mais de uma)</span><div class="hm-emocoes">'+T.EMOCOES.map(e=>
+        '<button type="button" class="hm-chip opc" data-hm-e="'+T.esc(e)+'" aria-pressed="'+f.e.includes(e)+'">'+T.esc(e)+'</button>').join("")+'</div>'+
+      '<label class="hm-t">O que aconteceu? (opcional)<textarea id="hm-t" rows="3" maxlength="600" placeholder="Uma situação, um pensamento, algo que ajudou…">'+T.esc(f.t)+'</textarea></label>'+
+      '<div class="btns"><button class="btn" data-hm-salvar'+(f.n&&!ok?"":" disabled")+'>'+(ok?"Salvo ✓":"Salvar")+'</button>'+
+        (salvo?'<button class="btn ghost" data-hm-apagar>Apagar o registro do dia</button>':'')+'</div></div>'+
+    '<div style="display:flex;flex-direction:column;gap:6px;margin-top:6px"><span class="eyebrow">Últimos 14 dias</span><div class="hm-tira">'+tira+'</div></div>';
+}
+function hmGuardar(h){
+  const k=S.hmDia;
+  if(h)S.humor={...S.humor,[k]:h};else{const {[k]:_x,...resto}=S.humor;S.humor=resto;}
+  S.pendingHumor={...S.pendingHumor,[k]:h};lsSet(K_PENDING_HUMOR,S.pendingHumor);cacheState();
+  S.hmDraft=null;render();flush();
+}
+
 /* ---------- Cartas (a psicóloga libera no painel): uma por vez, toque para virar, setas para passar ---------- */
 // fase, carta em que parou e ordem embaralhada ficam neste aparelho
 let FC=null;
@@ -220,21 +263,22 @@ function render(){
   const total=T.totalPoints(S.config,S.days,S.offset);
   // cada aba só quando a psicóloga liberou; nas Cartas, só as cartas (sem o placar)
   const trilha=T.temTrilha(S.config,S.days);
-  const tc=document.querySelector('.tab[data-tab="cartas"]');if(tc)tc.hidden=!S.config.cartas;
-  document.querySelectorAll('.tab[data-tab="hoje"],.tab[data-tab="premios"]').forEach(b=>{b.hidden=!trilha;});
-  if(S.tab==="cartas"&&!S.config.cartas)S.tab="hoje";
-  // só as cartas liberadas: abre nelas; se as atividades voltarem a aparecer, volta para o começo
-  if(!trilha&&S.config.cartas){S.tab="cartas";S.soCartas=true;}
-  else if(S.soCartas){S.tab="hoje";S.soCartas=false;}
-  document.getElementById("tabs").hidden=!trilha; // só as cartas, ou nada: sem barra de abas
-  ["score","nudge"].forEach(id=>{document.getElementById(id).style.display=S.tab==="cartas"||!trilha?"none":"";});
+  const abas=[...(trilha?["hoje","premios"]:[]),...(S.config.humor?["humor"]:[]),...(S.config.cartas?["cartas"]:[])];
+  document.querySelectorAll(".tab[data-tab]").forEach(b=>{b.hidden=!abas.includes(b.dataset.tab);});
+  // aba que não está mais liberada: abre na primeira que estiver; se as atividades voltarem a aparecer, volta para o começo
+  if(!abas.includes(S.tab)){S.tab=abas[0]||"hoje";S.autoTab=S.tab!=="hoje";}
+  else if(S.autoTab&&trilha){S.tab="hoje";S.autoTab=false;}
+  document.getElementById("tabs").hidden=abas.length<2; // uma aba só, ou nada: sem barra de abas
+  ["score","nudge"].forEach(id=>{document.getElementById(id).style.display=trilha&&(S.tab==="hoje"||S.tab==="premios")?"":"none";});
   document.getElementById("hello").textContent=S.name?"Olá, "+S.name:"Programa de reforço";
   document.getElementById("score").innerHTML=T.scoreHTML(S.config,S.days,S.offset);
   document.getElementById("nudge").innerHTML=T.nudgeHTML(S.config,total);
   document.querySelectorAll(".tab").forEach(b=>b.setAttribute("aria-selected",String(b.dataset.tab===S.tab)));
   const v=document.getElementById("view");
-  if(!trilha&&!S.config.cartas){
+  if(!abas.length){
     v.innerHTML='<p class="muted" style="text-align:center">Sua psicóloga ainda não liberou nada aqui.</p>';
+  }else if(S.tab==="humor"){
+    v.innerHTML=humorHTML();
   }else if(S.tab==="cartas"){
     v.innerHTML=cartasHTML();
   }else if(S.tab==="premios"){
@@ -261,7 +305,12 @@ function render(){
 
 document.addEventListener("click",async e=>{
   const b=e.target.closest("button");if(!b)return;
-  if(b.dataset.tab){S.tab=b.dataset.tab;render();return;}
+  if(b.dataset.tab){S.tab=b.dataset.tab;S.autoTab=false;render();return;}
+  if(b.dataset.hmDia){const t=T.todayKey(),k=T.shiftKey(S.hmDia,Number(b.dataset.hmDia));if(k>t||k<T.shiftKey(t,-6))return;S.hmDia=k;S.hmDraft=null;render();return;}
+  if(b.dataset.hmN){hmAtual().n=Number(b.dataset.hmN);render();return;}
+  if(b.dataset.hmE){const f=hmAtual(),e=b.dataset.hmE;f.e=f.e.includes(e)?f.e.filter(x=>x!==e):[...f.e,e];render();return;}
+  if(b.hasAttribute("data-hm-salvar")){const f=hmAtual();if(!f.n)return;hmGuardar({n:f.n,e:f.e.slice(0,10),t:String(f.t||"").trim().slice(0,600)});T.toast("Registrado. Obrigada por contar como foi o seu dia.");return;}
+  if(b.hasAttribute("data-hm-apagar")){hmGuardar(null);T.toast("Registro do dia apagado.");return;}
   if(b.hasAttribute("data-fc-virar")){
     FC.virada=!FC.virada;b.classList.toggle("virada",FC.virada);b.setAttribute("aria-pressed",FC.virada);
     b.querySelector(".fc-verso").setAttribute("aria-hidden",FC.virada);b.querySelector(".fc-frente").setAttribute("aria-hidden",!FC.virada);return;
@@ -333,11 +382,12 @@ document.getElementById("code-form").addEventListener("submit",e=>{
 async function start(token){
   const prev=lsGet(K_CACHE,null);
   S.token=token;
-  if(prev&&prev.token!==token){lsSet(K_CACHE,null);lsSet(K_PENDING,{});lsSet(K_PENDING_CEL,null);}
+  if(prev&&prev.token!==token){lsSet(K_CACHE,null);lsSet(K_PENDING,{});lsSet(K_PENDING_CEL,null);lsSet(K_PENDING_HUMOR,{});}
   S.pending=(prev&&prev.token===token)?lsGet(K_PENDING,{}):{};
+  S.pendingHumor=(prev&&prev.token===token)?lsGet(K_PENDING_HUMOR,{}):{};
   if(prev&&prev.token===token){
     S.name=prev.name;S.config=T.normConfig(prev.config);T.aplicarTema(S.config.tema);S.days=Object.assign({},prev.days,pendingDays());
-    S.realidade=Object.assign({},prev.realidade,pendingRealidade());S.offset=prev.offset;S.celebrated=prev.celebrated||{};S.loaded=true;
+    S.realidade=Object.assign({},prev.realidade,pendingRealidade());S.humor=comPendentesHumor(normHumores(prev.humor));S.offset=prev.offset;S.celebrated=prev.celebrated||{};S.loaded=true;
     document.getElementById("code-screen").hidden=true;document.getElementById("main").hidden=false;render();
   }
   try{
@@ -354,7 +404,9 @@ async function start(token){
 }
 
 function refresh(){if(S.token&&S.loaded)load().then(ok=>{if(ok){render();flush();checkRewards();}}).catch(()=>{S.online=false;renderSync();});}
-document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"){S.viewDate=S.viewDate>T.todayKey()?T.todayKey():S.viewDate;refresh();}});
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"){S.viewDate=S.viewDate>T.todayKey()?T.todayKey():S.viewDate;if(S.hmDia>T.todayKey())S.hmDia=T.todayKey();refresh();}});
+// anotação do humor: guarda enquanto ela digita (sem redesenhar a tela) e libera o Salvar
+document.addEventListener("input",e=>{if(e.target.id!=="hm-t")return;const f=hmAtual();f.t=e.target.value;const b=document.querySelector("[data-hm-salvar]");if(b){const ok=hmIgual({...f,t:f.t.trim()},S.humor[S.hmDia]);b.disabled=!f.n||ok;b.textContent=ok?"Salvo ✓":"Salvar";}});
 window.addEventListener("online",()=>{flush();refresh();trySaveCelebrated();});
 
 if("serviceWorker" in navigator){navigator.serviceWorker.register("sw.js").then(r=>{swReg=r;}).catch(()=>{});}

@@ -45,6 +45,9 @@ create table if not exists public.days (
 );
 -- idempotente: adiciona a coluna em bancos que já tinham a tabela antes dela existir
 alter table public.days add column if not exists realidade jsonb not null default '{}'::jsonb;
+-- Diário do humor: como ela se sentiu no dia, {"n": 1..5, "e": ["Ansiedade", ...], "t": "o que aconteceu"}.
+-- Vazio = sem registro. A paciente grava pelo app (patient_set_humor, só com o diário liberado); a psicóloga, pelo painel.
+alter table public.days add column if not exists humor jsonb check (humor is null or jsonb_typeof(humor) = 'object');
 
 -- celular da paciente, opcional: só dígitos, com o código do país (5511912345678), para o painel abrir
 -- a conversa dela no WhatsApp. Fica só para a psicóloga: patient_state (o link dela) não entrega esta coluna.
@@ -116,7 +119,9 @@ as $$
     'days', coalesce((select json_object_agg(d.day::text, d.done)
                       from public.days d where d.patient_id = p.id), '{}'::json),
     'realidade', coalesce((select json_object_agg(d.day::text, d.realidade)
-                      from public.days d where d.patient_id = p.id), '{}'::json)
+                      from public.days d where d.patient_id = p.id), '{}'::json),
+    'humor', coalesce((select json_object_agg(d.day::text, d.humor)
+                      from public.days d where d.patient_id = p.id and d.humor is not null), '{}'::json)
   )
   from public.patients p
   where p.token = upper(p_token);
@@ -165,6 +170,64 @@ begin
   values (v_id, p_day, coalesce(p_done, '{}'), v_realidade, now())
   on conflict (patient_id, day)
   do update set done = excluded.done, realidade = excluded.realidade, updated_at = now();
+  return true;
+end;
+$$;
+
+-- Diário do humor pelo app da paciente: grava (ou apaga, com p_humor nulo) o humor de um dia. Só vale se a psicóloga
+-- liberou o diário (config.humor). Guarda só os três campos, já limpos: nota 1 a 5, até 10 emoções curtas e um texto curto.
+create or replace function public.patient_set_humor(p_token text, p_day date, p_humor jsonb)
+returns boolean
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_id uuid;
+  v_cfg jsonb;
+  v_today date := (now() at time zone 'America/Sao_Paulo')::date;
+  v_n int;
+  v_e jsonb := '[]'::jsonb;
+  v_t text := '';
+  v_x jsonb;
+begin
+  select id, config into v_id, v_cfg from public.patients where token = upper(p_token);
+  if v_id is null then
+    return false;
+  end if;
+  if coalesce((v_cfg->>'humor')::boolean, false) is not true then
+    raise exception 'diário do humor não liberado';
+  end if;
+  if p_day < v_today - 8 or p_day > v_today + 1 then
+    raise exception 'dia fora do intervalo permitido';
+  end if;
+  if p_humor is not null then
+    if jsonb_typeof(p_humor) <> 'object' or jsonb_typeof(p_humor->'n') is distinct from 'number' then
+      raise exception 'humor inválido';
+    end if;
+    v_n := (p_humor->>'n')::numeric::int;
+    if v_n < 1 or v_n > 5 then
+      raise exception 'humor inválido';
+    end if;
+    if jsonb_typeof(p_humor->'e') = 'array' then
+      if jsonb_array_length(p_humor->'e') > 10 then
+        raise exception 'emoções demais';
+      end if;
+      for v_x in select value from jsonb_array_elements(p_humor->'e') loop
+        if jsonb_typeof(v_x) <> 'string' or char_length(v_x #>> '{}') > 30 then
+          raise exception 'emoção inválida';
+        end if;
+        v_e := v_e || jsonb_build_array(v_x);
+      end loop;
+    end if;
+    if jsonb_typeof(p_humor->'t') = 'string' then
+      v_t := left(p_humor->>'t', 600);
+    end if;
+  end if;
+  insert into public.days (patient_id, day, humor, updated_at)
+  values (v_id, p_day, case when p_humor is null then null else jsonb_build_object('n', v_n, 'e', v_e, 't', v_t) end, now())
+  on conflict (patient_id, day)
+  do update set humor = excluded.humor, updated_at = now();
   return true;
 end;
 $$;
@@ -472,10 +535,12 @@ end $$;
 revoke all on function public.patient_state(text) from public;
 revoke all on function public.patient_set_day(text, date, text[], jsonb) from public;
 revoke all on function public.patient_set_celebrated(text, jsonb) from public;
+revoke all on function public.patient_set_humor(text, date, jsonb) from public;
 revoke all on function public.new_patient_token() from public;
 grant execute on function public.patient_state(text) to anon, authenticated;
 grant execute on function public.patient_set_day(text, date, text[], jsonb) to anon, authenticated;
 grant execute on function public.patient_set_celebrated(text, jsonb) to anon, authenticated;
+grant execute on function public.patient_set_humor(text, date, jsonb) to anon, authenticated;
 grant execute on function public.new_patient_token() to authenticated;
 -- o Supabase concede EXECUTE a anon por padrão em funções novas; o gerador de códigos é só da psicóloga
 revoke execute on function public.new_patient_token() from anon;

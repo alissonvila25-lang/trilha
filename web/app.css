@@ -186,3 +186,75 @@ canvas#fx{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-in
 /* número no ícone do menu (aniversário hoje) */
 .rail-btn{position:relative}
 .rail-badge{position:absolute;top:4px;left:28px;min-width:18px;height:18px;padding:0 4px;border-radius:9px;background:var(--high);color:#fff;font:800 11px/18px var(--body,system-ui),sans-serif;font-style:normal;text-align:center;box-shadow:0 0 0 2px var(--surface);pointer-events:none}
+
+/* Comparar progresso: o período atual e os anteriores, um por linha */
+.cmp-hist{display:flex;flex-direction:column;gap:6px;margin-top:6px}
+.cmp-row{display:grid;grid-template-columns:minmax(120px,1.1fr) 2fr auto 92px;align-items:center;gap:10px;width:100%;text-align:left;font:inherit;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:8px 12px}
+button.cmp-row{cursor:pointer}
+button.cmp-row[aria-pressed="true"]{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+.cmp-row.atual{background:var(--accent-soft)}
+.cmp-nome{font-weight:700;font-size:14px}
+.cmp-bar{height:10px;border-radius:6px;background:var(--line);overflow:hidden}
+.cmp-bar i{display:block;height:100%;border-radius:6px;background:var(--accent)}
+.cmp-bar i.l{background:var(--low)}.cmp-bar i.m{background:var(--mid)}.cmp-bar i.h{background:var(--high)}
+.cmp-val{font-size:13px;color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums}
+.cmp-val b{color:var(--ink)}
+.cmp-delta{font-size:12px;text-align:right;white-space:nowrap}
+@media (max-width:620px){.cmp-row{grid-template-columns:1fr auto;row-gap:6px}.cmp-bar{grid-column:1/-1;grid-row:2}.cmp-val{grid-row:3}.cmp-delta{grid-row:3}}
+
+/* Ativação > Dia a dia: calendário do mês e o que ela fez em cada dia */
+.ad-nav{display:flex;align-items:center;justify-content:center;gap:12px;margin:2px 0 8px}
+.ad-nav b{min-width:150px;text-align:center}
+.ad-nav .icon-btn{width:40px}
+.ad-cal{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;max-width:420px;margin:0 auto 8px}
+.ad-sem{font-size:11px;font-weight:700;color:var(--muted);text-align:center}
+.ad-dia{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;aspect-ratio:1;border-radius:10px;background:var(--surface);border:1px solid var(--line);font-variant-numeric:tabular-nums}
+.ad-dia b{font-size:13px;font-weight:600}
+.ad-dia small{font-size:10px;font-weight:700;line-height:1}
+.ad-dia.nv1{background:color-mix(in srgb,var(--accent) 18%,var(--surface))}
+.ad-dia.nv2{background:color-mix(in srgb,var(--accent) 38%,var(--surface))}
+.ad-dia.nv3{background:color-mix(in srgb,var(--accent) 62%,var(--surface));color:var(--accent-ink)}
+.ad-dia.nv4{background:var(--accent);color:var(--accent-ink)}
+.ad-dia.hoje{outline:2px solid var(--ink);outline-offset:1px}
+.ad-dia.fut{opacity:.4}
+.ad-lista{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
+.ad-lista li{display:grid;grid-template-columns:96px 1fr;gap:10px;padding:8px 0;border-top:1px solid var(--line)}
+.ad-data{font-weight:700;font-size:13px;padding-top:3px}
+.ad-ativs{display:flex;flex-wrap:wrap;gap:6px}
+.ad-ativ{display:inline-flex;align-items:center;gap:6px;font-size:14px;background:var(--accent-soft);border:1px solid var(--line);border-radius:999px;padding:3px 10px}
+.ad-ativ .evo-dot{width:24px;height:24px;font-size:11px}
+@media (max-width:520px){.ad-lista li{grid-template-columns:1fr;gap:4px}}
+
+/* Diário do humor (painel e app da paciente) */
+.hm-face{flex:none;display:block}
+.hm-face.l{color:var(--low)}.hm-face.m{color:var(--mid)}.hm-face.h{color:var(--high)}
+.hm-lib{flex-direction:row;align-items:center;gap:8px;font-weight:600}
+.hm-topo{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.hm-topo h3{margin:0}
+.hm-form{display:flex;flex-direction:column;gap:10px}
+.hm-faces{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}
+.hm-opc{display:flex;flex-direction:column;align-items:center;gap:4px;padding:8px 2px;border-radius:14px;border:1px solid var(--line);background:var(--surface);font:inherit;font-size:12px;font-weight:600;color:var(--muted);line-height:1.2;text-align:center}
+.hm-opc[aria-checked="true"]{border-color:var(--accent);background:var(--accent-soft);color:var(--ink);box-shadow:inset 0 0 0 1px var(--accent)}
+.hm-emocoes{display:flex;flex-wrap:wrap;gap:6px}
+.hm-chip{display:inline-flex;align-items:center;gap:4px;font:inherit;font-size:13px;border-radius:999px;border:1px solid var(--line);background:var(--surface);color:var(--ink);padding:5px 12px}
+.hm-chip b{color:var(--accent)}
+.hm-chip.opc[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.hm-t{display:flex;flex-direction:column;gap:4px;font-weight:600;font-size:14px}
+.hm-graf-box{overflow-x:auto}
+.hm-graf{display:block;width:100%;min-width:440px;height:auto}
+.hm-grade{stroke:var(--line);stroke-width:1}
+.hm-eixo{font-size:10px;fill:var(--muted);text-anchor:middle;font-weight:700}
+.hm-linha{stroke:var(--muted);stroke-width:1.5;opacity:.6}
+.hm-ponto{stroke:var(--surface);stroke-width:2}
+.hm-ponto.l{fill:var(--low)}.hm-ponto.m{fill:var(--mid)}.hm-ponto.h{fill:var(--high)}
+.hm-lista{list-style:none;margin:0;padding:0}
+.hm-lista li{display:flex;gap:10px;padding:10px 0;border-top:1px solid var(--line)}
+.hm-item{display:flex;flex-direction:column;gap:6px;min-width:0;flex:1}
+.hm-item-topo{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.hm-item-topo .linkish{margin-left:auto;font-size:13px}
+.hm-texto{margin:0;white-space:pre-wrap;font-size:14px}
+.hm-tira{display:grid;grid-template-columns:repeat(14,1fr);gap:2px;background:var(--surface);border-radius:16px;padding:10px 8px;box-shadow:var(--shadow)}
+.hm-dia{display:flex;flex-direction:column;align-items:center;gap:4px;font-size:11px;font-weight:700;color:var(--muted);border-radius:8px;padding:2px 0}
+.hm-dia.sel{background:var(--accent-soft)}
+.hm-vazio{display:block;width:22px;height:22px;border-radius:50%;border:1.5px dashed var(--line)}
+@media (max-width:420px){.hm-opc span{font-size:11px}.hm-tira .hm-face,.hm-vazio{width:18px;height:18px}}

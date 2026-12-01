@@ -10,7 +10,8 @@ const T=window.Trilha,esc=T.esc;
 const hoje0=new Date();
 const A={sb:null,pacientes:[],ano:hoje0.getFullYear(),mes:hoje0.getMonth(),aba:"mes",horarios:{},excecoes:[],
   carregado:false,erro:false,semTabela:false,pedido:0,busy:false,sel:null,
-  cfg:{},semCfg:false,gcal:null,gErro:null,gCarregando:false,gPedido:0,confirmaLink:false};
+  cfg:{},semCfg:false,gcal:null,gErro:null,gCarregando:false,gPedido:0,confirmaLink:false,
+  sugFora:new Set()}; // sugestões do Google que ela desmarcou (não cadastrar)
 const ICALJS="https://cdn.jsdelivr.net/npm/ical.js@1.5.0/build/ical.min.js";
 const funcao=()=>window.TRILHA_CONFIG.SUPABASE_URL+"/functions/v1/agenda";
 const linkSessoes=()=>A.cfg.feed_token?funcao()+"?t="+A.cfg.feed_token:"";
@@ -121,9 +122,10 @@ async function lerGoogle(){
 }
 const hm=d=>String(d.getHours()).padStart(2,"0")+":"+String(d.getMinutes()).padStart(2,"0");
 // os compromissos do Google no mês: {data,hora,titulo}; os de dia inteiro aparecem em cada dia
-function googleDoMes(ano,m){
+const googleDoMes=(ano,m)=>googleEntre(new Date(ano,m,1),new Date(ano,m+1,1));
+function googleEntre(ini,fim){
   if(!A.gcal)return [];
-  const ini=new Date(ano,m,1),fim=new Date(ano,m+1,1),out=[];
+  const out=[];
   const cancelado=it=>String(it.component.getFirstPropertyValue("status")||"").toUpperCase()==="CANCELLED";
   const poe=(it,st,en)=>{
     if(cancelado(it))return;
@@ -150,27 +152,76 @@ function googleDoMes(ano,m){
   return out.sort((x,y)=>x.data<y.data?-1:x.data>y.data?1:x.hora<y.hora?-1:x.hora>y.hora?1:0);
 }
 
+/* ---------- a mesma sessão no Google e aqui ----------
+   Muitas já marcam as sessões no Google com o nome da paciente. Um compromisso do Google cujo título tem o nome de uma paciente
+   (completo, nome e sobrenome, ou só o primeiro nome se nenhuma outra paciente tiver o mesmo) e que cai no mesmo dia, perto da hora
+   da sessão daqui, é a mesma sessão: aparece uma vez só. */
+const casaPaciente=titulo=>T.casaNome(titulo,A.pacientes);
+const minutos=h=>{const [a,b]=String(h||"").split(":").map(Number);return a*60+(b||0);};
+const perto=(a,b)=>!a||!b||Math.abs(minutos(a)-minutos(b))<=90;
+// junta os compromissos do Google às sessões do dia: a sessão ganha a marca "também no Google" e o compromisso some
+function juntar(lista,gs){
+  gs.forEach(g=>{g.pid=casaPaciente(g.titulo);});
+  lista.forEach(s=>{
+    if(s.desmarcada)return;
+    const g=gs.find(x=>!x.junto&&x.pid===s.patient_id&&perto(x.hora,s.hora));
+    if(g){g.junto=true;s.noGoogle=true;}
+  });
+  return gs.filter(g=>!g.junto);
+}
+/* Horário fixo das pacientes que ainda não estão em Horários fixos, achado na agenda do Google: o mesmo dia da semana e a
+   mesma hora, de 7 em 7 (semanal) ou de 14 em 14 dias (quinzenal), nas 6 semanas para trás e para frente. */
+function sugestoesGoogle(){
+  if(!A.gcal)return [];
+  const h=new Date(),ini=new Date(h.getFullYear(),h.getMonth(),h.getDate()-42),fim=new Date(h.getFullYear(),h.getMonth(),h.getDate()+43);
+  const por={};
+  googleEntre(ini,fim).forEach(g=>{
+    if(!g.hora)return;const pid=casaPaciente(g.titulo);if(!pid||A.horarios[pid])return;
+    const k=pid+"|"+T.keyDate(g.data).getDay()+"|"+g.hora;(por[k]=por[k]||new Set()).add(g.data);
+  });
+  const mes1=key(h.getFullYear(),h.getMonth(),1),melhor={};
+  Object.entries(por).forEach(([k,set])=>{
+    const [pid,,hora]=k.split("|"),datas=[...set].sort();if(datas.length<2)return;
+    const difs=datas.slice(1).map((d,i)=>dias(datas[i],d));if(!difs.every(x=>x%7===0))return;
+    const frequencia=difs.every(x=>x%14===0)?"quinzenal":"semanal";
+    const s={patient_id:pid,frequencia,hora,inicio:datas.find(d=>d>=mes1)||datas[datas.length-1],n:datas.length};
+    if(!melhor[pid]||s.n>melhor[pid].n)melhor[pid]=s;
+  });
+  return Object.values(melhor).sort((a,b)=>nomeDe(a.patient_id).localeCompare(nomeDe(b.patient_id),"pt-BR"));
+}
+function sugestoesHTML(lista){
+  if(!lista.length)return "";
+  return '<div class="ag-sug"><h4 class="fin-tit">Achei na sua agenda do Google</h4>'+
+    '<p class="hint">Estas pacientes ainda não têm horário fixo aqui, mas têm sessões repetidas no Google. Confira e cadastre: depois, a sessão do Google e a daqui aparecem uma vez só.</p>'+
+    '<ul class="ag-sug-lista">'+lista.map(x=>'<li><label><input type="checkbox" data-ag-sug="'+esc(x.patient_id)+'"'+(A.sugFora.has(x.patient_id)?"":" checked")+'> '+
+      '<b data-pv>'+esc(nomeDe(x.patient_id))+'</b> · '+SEMANA[T.keyDate(x.inicio).getDay()].toLowerCase()+'s às '+esc(x.hora)+' · '+x.frequencia+'</label></li>').join("")+'</ul>'+
+    '<div class="btns"><button class="btn cx-small" data-ag="sug-ok"'+(lista.every(x=>A.sugFora.has(x.patient_id))?" disabled":"")+'>Cadastrar os horários marcados</button></div></div>';
+}
+
 /* ---------- tela ---------- */
 function chipHTML(s){
   const nome=nomeDe(s.patient_id),sel=A.sel&&A.sel.patient_id===s.patient_id&&A.sel.data===s.data&&A.sel.tipo===s.tipo;
   return '<button class="ag-sessao'+(s.desmarcada?" desmarcada":"")+(s.tipo==="extra"?" extra":"")+'" data-ag="sel" data-p="'+esc(s.patient_id)+'" data-d="'+s.data+'" data-t="'+s.tipo+'" aria-pressed="'+!!sel+'">'+
-    (s.hora?'<span class="ag-hora">'+esc(s.hora)+'</span> ':'')+'<span data-pv>'+esc(nome)+'</span></button>';
+    (s.hora?'<span class="ag-hora">'+esc(s.hora)+'</span> ':'')+'<span data-pv>'+esc(nome)+'</span>'+(s.noGoogle?'<span class="ag-g-tem" title="Também está na sua agenda do Google">G</span>':'')+'</button>';
 }
 function mesHTML(){
   const ss=sessoesDoMes(A.horarios,A.excecoes,A.ano,A.mes),ini=new Date(A.ano,A.mes,1).getDay(),ult=new Date(A.ano,A.mes+1,0).getDate(),hoje=T.todayKey();
   const porDia={},gDia={};ss.forEach(s=>{(porDia[s.data]=porDia[s.data]||[]).push(s);});
   googleDoMes(A.ano,A.mes).forEach(g=>{(gDia[g.data]=gDia[g.data]||[]).push(g);});
+  let juntas=0;Object.keys(gDia).forEach(k=>{const antes=gDia[k].length;gDia[k]=juntar(porDia[k]||[],gDia[k]);juntas+=antes-gDia[k].length;});
+  const sug=A.gcal?sugestoesGoogle():[];
   const n=ss.filter(s=>!s.desmarcada).length;
   let cel='';
   for(let i=0;i<ini;i++)cel+='<div class="ag-dia vazio" aria-hidden="true"></div>';
   for(let d=1;d<=ult;d++){
     const k=key(A.ano,A.mes,d),lista=porDia[k]||[],gs=gDia[k]||[];
     cel+='<div class="ag-dia'+(k===hoje?" hoje":"")+(lista.length||gs.length?"":" sem")+'"><span class="ag-num">'+d+'<span class="ag-sem"> · '+SEMANA[new Date(A.ano,A.mes,d).getDay()]+'</span></span>'+lista.map(chipHTML).join("")+
-      gs.map(g=>'<span class="ag-google">'+(g.hora?'<span class="ag-hora">'+esc(g.hora)+'</span> ':'')+'<span data-pv>'+esc(g.titulo)+'</span></span>').join("")+'</div>';
+      gs.map(g=>'<span class="ag-google'+(g.pid?" pac":"")+'"'+(g.pid?' title="Sessão só na agenda do Google"':'')+'>'+(g.hora?'<span class="ag-hora">'+esc(g.hora)+'</span> ':'')+'<span data-pv>'+esc(g.titulo)+'</span></span>').join("")+'</div>';
   }
   return (Object.keys(A.horarios).length||A.excecoes.length?'<p class="hint">'+(n===1?"1 sessão":n+" sessões")+' em '+nomeMes()+'. Toque numa sessão para desmarcar.</p>'
       :'<div class="fin-aviso"><span>Cadastre o horário de cada paciente para as sessões aparecerem aqui.</span><button class="btn cx-small" data-ag="aba" data-arg="horarios">Cadastrar horários</button></div>')+
-    (A.cfg.google_url?'<p class="hint ag-g-status">'+(A.gCarregando?'Lendo a sua agenda do Google…':A.gErro?esc(A.gErro)+' <button class="linkish" data-ag="g-ler">Tentar de novo</button>':'<span class="ag-g-leg"></span> Em cinza, os compromissos da sua agenda do Google. <button class="linkish" data-ag="g-ler">Atualizar</button>')+'</p>':'')+
+    (A.cfg.google_url?'<p class="hint ag-g-status">'+(A.gCarregando?'Lendo a sua agenda do Google…':A.gErro?esc(A.gErro)+' <button class="linkish" data-ag="g-ler">Tentar de novo</button>':'<span class="ag-g-leg"></span> Em cinza, os compromissos da sua agenda do Google.'+(juntas?' As sessões que também estão lá têm a marca <span class="ag-g-tem">G</span> e aparecem uma vez só.':'')+' <button class="linkish" data-ag="g-ler">Atualizar</button>')+'</p>':'')+
+    (sug.length?'<div class="fin-aviso"><span>Achei na sua agenda do Google o horário de '+(sug.length===1?'1 paciente que ainda não está':sug.length+' pacientes que ainda não estão')+' nos Horários fixos.</span><button class="btn cx-small" data-ag="aba" data-arg="horarios">Ver e cadastrar</button></div>':'')+
     selHTML()+
     '<div class="ag-grade"><div class="ag-cab" aria-hidden="true">'+SEMANA.map(x=>'<span>'+x.slice(0,3)+'</span>').join("")+'</div><div class="ag-dias">'+cel+'</div></div>'+extraHTML();
 }
@@ -192,7 +243,8 @@ function extraHTML(){
 }
 function horariosHTML(){
   if(!A.pacientes.length)return '<p class="hint">Nenhuma paciente cadastrada ainda.</p>';
-  return '<p class="hint">A data da primeira sessão dá o dia da semana e, no quinzenal, de qual semana ela é. Salva sozinho. Mudar aqui não altera o que já foi lançado no Financeiro.</p>'+
+  return sugestoesHTML(sugestoesGoogle())+
+    '<p class="hint">A data da primeira sessão dá o dia da semana e, no quinzenal, de qual semana ela é. Salva sozinho. Mudar aqui não altera o que já foi lançado no Financeiro.</p>'+
     '<ul class="ag-horarios">'+A.pacientes.map(p=>{
       const h=A.horarios[p.id]||{},semana=h.inicio?SEMANA[T.keyDate(h.inicio).getDay()]:"";
       return '<li><span class="fin-v-nome" data-pv>'+esc(p.name)+'</span>'+
@@ -207,6 +259,7 @@ function googleHTML(){
   if(A.semCfg)return '<p class="hint">Falta preparar o banco de dados: rode o arquivo supabase/schema.sql no SQL Editor do Supabase e abra esta tela de novo.</p>';
   const c=A.cfg,link=linkSessoes(),dur=[30,40,45,50,60,90].includes(Number(c.duracao))?Number(c.duracao):50;
   return '<h4 class="fin-tit">Suas sessões no Google Agenda</h4>'+
+    '<p class="hint"><b>Já marca as sessões direto no Google?</b> Então não precisa deste link: ele criaria as mesmas sessões de novo lá. Use só a parte de baixo, que traz o Google para cá.</p>'+
     (link?'<p class="hint">Cole este link no Google Agenda para as sessões aparecerem lá, com o nome da paciente. Quem tiver o link vê os nomes e os horários: não envie para ninguém. Se ele vazar, gere um link novo.</p>'+
       '<div class="linkbox" id="ag-link">'+esc(link)+'</div>'+
       '<div class="btns"><button class="btn" data-ag="g-copiar">Copiar link</button>'+
@@ -268,7 +321,12 @@ document.addEventListener("click",async e=>{
     return;
   }
   if(act==="apagar-extra"&&s){A.sel=null;await gravar(A.sb.from("agenda_excecoes").delete().eq("id",s.id),"Sessão extra retirada");return;}
-  if(act==="sem-horario"){await gravar(A.sb.from("agenda_horarios").delete().eq("patient_id",arg),"Horário retirado");}
+  if(act==="sem-horario"){await gravar(A.sb.from("agenda_horarios").delete().eq("patient_id",arg),"Horário retirado");return;}
+  if(act==="sug-ok"){
+    const lista=sugestoesGoogle().filter(x=>!A.sugFora.has(x.patient_id));if(!lista.length)return;
+    const linhas=lista.map(x=>({patient_id:x.patient_id,frequencia:x.frequencia,inicio:x.inicio,hora:x.hora}));
+    await gravar(A.sb.from("agenda_horarios").upsert(linhas,{onConflict:"patient_id"}),lista.length===1?"Horário cadastrado.":lista.length+" horários cadastrados.");
+  }
 });
 // grava a configuração da agenda (uma linha por conta)
 async function gravarCfg(campos,okMsg){
@@ -295,6 +353,8 @@ document.addEventListener("submit",async e=>{
   await gravar(A.sb.from("agenda_excecoes").insert({patient_id:v("ag-ex-pac"),data:v("ag-ex-data"),tipo:"extra",hora:v("ag-ex-hora")||null}),"Sessão adicionada");
 });
 document.addEventListener("change",async e=>{
+  if(e.target.dataset&&e.target.dataset.agSug){const id=e.target.dataset.agSug;if(e.target.checked)A.sugFora.delete(id);else A.sugFora.add(id);
+    const ok=document.querySelector('[data-ag="sug-ok"]');if(ok)ok.disabled=sugestoesGoogle().every(x=>A.sugFora.has(x.patient_id));return;}
   if(e.target.id==="ag-dur"){await gravarCfg({duracao:Number(e.target.value)},"Duração salva.");return;}
   const ds=e.target.dataset||{},pid=ds.agFreq||ds.agInicio||ds.agHora;if(!pid)return;
   const li=e.target.closest("li"),inicio=li.querySelector("[data-ag-inicio]").value;
@@ -303,7 +363,7 @@ document.addEventListener("change",async e=>{
 });
 
 window.TrilhaAgenda={
-  contar,sessoesDoMes,datasFixas,
+  contar,sessoesDoMes,datasFixas,casaPaciente,
   html(){return '<div id="ag-root" style="display:flex;flex-direction:column;gap:18px">'+conteudo()+'</div>';},
   // o que já veio do Google fica guardado ao voltar para a tela (Atualizar busca de novo)
   mount(ctx){A.sb=ctx.sb;A.pacientes=ctx.pacientes;A.sel=null;A.confirmaLink=false;carregar();}

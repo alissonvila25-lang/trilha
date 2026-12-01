@@ -18,6 +18,15 @@ body.lib-open{overflow:hidden}
 .lib-vbtn{border:1px solid rgba(255,255,255,.25);background:transparent;color:#F3E9E0;border-radius:10px;min-width:40px;height:40px;font-size:20px;line-height:1}
 .lib-vbtn:disabled{opacity:.3}
 .lib-stage{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;padding:8px;cursor:pointer;user-select:none}
+.lib-stage.zoom{display:block;overflow:auto;cursor:grab;text-align:center;touch-action:pan-x pan-y}
+.lib-stage.zoom:active{cursor:grabbing}
+.lib-stage.zoom .lib-canvas,.lib-stage.zoom .lib-img{display:inline-block;margin:0 auto}
+.lib-stage canvas,.lib-stage img{transform-origin:center}
+.lib-vgo{width:5ch;height:36px;padding:0 4px;border-radius:8px;border:1px solid rgba(255,255,255,.3);background:rgba(255,255,255,.08);color:#F3E9E0;font:inherit;font-size:14px;text-align:center;-moz-appearance:textfield}
+.lib-vgo::-webkit-inner-spin-button,.lib-vgo::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
+.lib-vzoom{display:inline-flex;gap:4px}
+.lib-vpct{font-size:13px;min-width:54px;font-variant-numeric:tabular-nums}
+@media (max-width:560px){.lib-vbar{flex-wrap:wrap}.lib-vtitle{flex-basis:100%}.lib-vpct{min-width:46px}}
 .lib-canvas{display:block;background:#fff;box-shadow:0 6px 30px rgba(0,0,0,.4)}
 .lib-img{max-width:100%;max-height:100%;object-fit:contain}
 .lib-vmsg{color:#F3E9E0;text-align:center}

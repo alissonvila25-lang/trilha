@@ -146,6 +146,7 @@ function normConfig(c){
     activities:Array.isArray(c.activities)?[...c.activities].sort(bySuds):[],
     ...(TEMAS[c.tema]&&Object.prototype.hasOwnProperty.call(TEMAS,c.tema)?{tema:c.tema}:{}),
     ...(c.trilha===true||c.trilha===false?{trilha:c.trilha}:{}),
+    ...(c.humor===true?{humor:true}:{}),
     ...(cartas?{cartas}:{})
   };
 }
@@ -266,6 +267,41 @@ function weekHTML(config,days,n){
   }).join("")+'</div>';
 }
 
+/* ---------- Diário do humor ----------
+   Um registro por dia: n = 1 (muito mal) a 5 (muito bem), e = emoções escolhidas, t = o que aconteceu (opcional). */
+const HUMOR=[[1,"Muito mal"],[2,"Mal"],[3,"Mais ou menos"],[4,"Bem"],[5,"Muito bem"]];
+const EMOCOES=["Alegria","Calma","Gratidão","Esperança","Ansiedade","Tristeza","Raiva","Medo","Culpa","Vergonha","Cansaço","Solidão"];
+function normHumor(h){
+  if(!h||typeof h!=="object")return null;
+  const n=Math.round(Number(h.n));if(!(n>=1&&n<=5))return null;
+  const e=[...new Set((Array.isArray(h.e)?h.e:[]).map(x=>String(x).trim().slice(0,30)).filter(Boolean))].slice(0,10);
+  return {n,e,t:String(h.t==null?"":h.t).slice(0,600)};
+}
+const humorLabel=n=>(HUMOR.find(x=>x[0]===n)||[0,""])[1];
+// cor pela leitura calmo -> severo do app: 1-2 terracota, 3 oliva, 4-5 verde
+const humorClass=n=>n>=4?"l":n===3?"m":"h";
+// carinha desenhada (não emoji: fica igual em todo aparelho); "extra" entra na tag svg (x, y... dentro de outro svg)
+function humorFace(n,size,extra){
+  const c=[-7,-3.5,0,3.5,7][n-1]||0,sz=size||28;
+  return '<svg class="hm-face '+humorClass(n)+'" viewBox="0 0 32 32" width="'+sz+'" height="'+sz+'" aria-hidden="true"'+(extra||"")+'>'+
+    '<circle cx="16" cy="16" r="14.5" fill="currentColor" fill-opacity=".14" stroke="currentColor" stroke-width="1.6"/>'+
+    '<circle cx="11" cy="13" r="1.9" fill="currentColor"/><circle cx="21" cy="13" r="1.9" fill="currentColor"/>'+
+    '<path d="M9.5 '+(21-c/2)+' Q16 '+(21+c)+' 22.5 '+(21-c/2)+'" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
+}
+
+/* ---------- qual paciente um texto cita ----------
+   Título de compromisso do Google, linha de planilha... Vale o nome completo; ou o primeiro nome com outro pedaço do nome;
+   ou só o primeiro nome, se nenhuma outra paciente da lista tiver o mesmo. Sem acento e sem maiúsculas. */
+const normNome=t=>String(t||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
+function casaNome(texto,lista){
+  const t=" "+normNome(texto)+" ",tem=w=>!!w&&t.includes(" "+w+" ");
+  const ps=(lista||[]).map(p=>{const ws=normNome(p.name).split(" ").filter(Boolean);return {id:p.id,ws,full:ws.join(" ")};}).filter(x=>x.ws.length);
+  const inteiro=ps.filter(x=>tem(x.full)).sort((a,b)=>b.full.length-a.full.length);if(inteiro.length)return inteiro[0].id;
+  const dois=ps.filter(x=>tem(x.ws[0])&&x.ws.slice(1).some(w=>w.length>=3&&tem(w)));if(dois.length===1)return dois[0].id;
+  const prim=ps.filter(x=>x.ws[0].length>=3&&tem(x.ws[0])),mesmo=ps.filter(x=>prim.some(y=>y.ws[0]===x.ws[0]));
+  return prim.length===1&&mesmo.length===1?prim[0].id:null;
+}
+
 /* ---------- avisos na tela ---------- */
 function toast(msg){
   let box=document.getElementById("toasts");
@@ -327,6 +363,6 @@ function celebrate(kind){
 const pv=s=>document.documentElement.classList.contains("privado")?"******":s;
 window.Trilha={temTrilha,pv,CELEB_LABEL,EMPTY_CONFIG,TEMAS,aplicarTema,temaValido,DEFAULT_CONFIG,REALIDADE_SCALE,todayKey,shiftKey,keyDate,dayLabel,normConfig,byPoints,bySuds,dayPoints,rawPoints,totalPoints,
   nearWindow,sortedRewards,rewardStatus,rewardCycle,nextUp,nearest,pickStyle,esc,sudsChip,sudsClass,realidadeShort,realidadeHistory,
-  weekStart,periodRange,periodStats,comparePeriods,
+  weekStart,periodRange,periodStats,comparePeriods,HUMOR,EMOCOES,normHumor,humorLabel,humorClass,humorFace,normNome,casaNome,
   scoreHTML,nudgeHTML,rewardsHTML,weekHTML,toast,celebrate};
 })();

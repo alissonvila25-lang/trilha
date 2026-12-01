@@ -371,6 +371,10 @@ html.cx-sem-rolar{overflow:hidden}
 .cx-pl-tec textarea{flex:1;min-width:0;min-height:0;padding:6px 8px}
 .cx-pl-tec.done{background:var(--accent-soft)}
 .cx-pl-tec.done textarea{background:transparent;border-color:transparent}
+.cx-drag{flex:none;align-self:center;display:inline-flex;align-items:center;justify-content:center;width:22px;height:32px;margin-right:-4px;padding:0;border:0;border-radius:6px;background:transparent;color:var(--muted);cursor:grab;touch-action:none}
+.cx-drag:hover,.cx-drag:focus-visible{color:var(--ink);background:var(--accent-soft)}
+.cx-arrastando{position:relative;z-index:2;background:var(--surface);box-shadow:0 6px 18px rgba(0,0,0,.14);outline:2px solid var(--accent);outline-offset:1px}
+body.cx-arrastando-on,body.cx-arrastando-on *{cursor:grabbing!important;user-select:none!important}
 .cx-pl-data{flex:none;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
 @media (max-width:760px){
   .cx-pl-cab{display:none}

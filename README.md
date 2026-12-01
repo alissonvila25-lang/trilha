@@ -43,6 +43,10 @@ web/                  site estático (o que vai para a Vercel; Root Directory do
   agenda.js, .css          Agenda: horário fixo de cada paciente (semanal ou quinzenal), sessão desmarcada e extra (tabelas agenda_*)
                            e Google Agenda nos dois sentidos, sem login no Google (função agenda: GET ?t= = .ics das sessões
                            para o Google assinar; POST logada = lê o endereço secreto iCal dela; publicar com verify_jwt desligado)
+                           Compromisso do Google com o nome da paciente no mesmo dia e perto da hora = a mesma sessão (aparece
+                           uma vez, com a marca G); horário repetido no Google de quem não tem horário fixo vira sugestão para cadastrar
+  fin-importar.js          Financeiro > Importar planilha: qualquer modelo (xlsx/ods/csv); ela escolhe as colunas, confere e importa,
+                           sem duplicar o que já está lançado; desfazer a última importação
 ```
 
 ## Configuração (uma vez)
@@ -178,6 +182,16 @@ alternativa/backup; não é o endereço usado no dia a dia.
   conferido. A escolha fica na conta da psicóloga (user_metadata.tema) e vai na config de cada paciente
   (config.tema), então o app delas segue; ouro/coral e as cores do SUDS e da Realidade não mudam.
 - **Biblioteca**: na barra lateral. PDF e imagens até 50 MB; PowerPoint/Canva entram salvos como PDF.
+  No modo apresentação: digitar a página e Enter vai direto para ela; zoom com − / + (ou Ctrl + roda, pinça no
+  celular, teclas + − 0), arrastar para ver o resto quando ampliado.
+- **Diário do humor** (Recursos): a paciente registra no app (aba Humor, se liberado em Paciente ou no próprio recurso)
+  uma carinha de 1 a 5, as emoções e o que aconteceu, até 7 dias para trás (coluna days.humor, função patient_set_humor,
+  que recusa se o diário não estiver liberado). O painel mostra o gráfico do mês, os meses comparados, as emoções e o
+  dia a dia; a psicóloga também registra ou corrige por ali.
+- **Supervisões** (ao lado de Notas de sessão): o que levou, as orientações e o que vai aplicar. Não vai para a IA,
+  para o prontuário nem para o app.
+- **Ativação comportamental**: compara o mês (ou a semana) atual com até 5 anteriores e mostra o dia a dia do mês
+  (calendário e o que ela fez em cada dia, com a Realidade).
   O texto dos PDFs é extraído no navegador ao enviar e entra na Consulta clínica (PDF digitalizado como imagem
   não tem texto; materiais antigos: *Preparar* no cartão).
 - **Consulta clínica**: na barra lateral, fora das pacientes. A IA procura nos PDFs da Biblioteca, pesquisa a

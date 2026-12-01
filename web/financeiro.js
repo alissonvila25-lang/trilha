@@ -27,7 +27,7 @@ function lerValor(s){
   if(!/^\d+(\.\d{1,2})?$/.test(t))return null;
   const n=Number(t);return n<1e7?n:null;
 }
-const nomeDe=id=>{const p=F.todas.find(x=>x.id===id);return p?p.name:"Paciente excluída";};
+const nomeDe=id=>{if(!id)return "Sem paciente";const p=F.todas.find(x=>x.id===id);return p?p.name:"Paciente excluída";};
 const receita=r=>r.tipo!=="despesa";
 const MESES=["jan","fev","mar","abr","mai","jun","jul","ago","set","out","nov","dez"];
 
@@ -114,7 +114,8 @@ const quinzenaisSemHorario=()=>F.pacientes.filter(p=>{const v=F.valores[p.id];re
 /* ---------- tela ---------- */
 function linhaHTML(r){
   const desp=!receita(r),pago=!!r.pago_em,ap=F.apagar===r.id,atraso=reajuste(r);
-  const titulo=desp?'<b>'+esc(r.descricao||"Despesa")+'</b>':'<b data-pv>'+esc(nomeDe(r.patient_id))+'</b> <span class="muted">· '+TIPOS[r.tipo]+(r.descricao?" · "+esc(r.descricao):"")+'</span>';
+  const titulo=desp?'<b>'+esc(r.descricao||"Despesa")+'</b>':!r.patient_id&&r.descricao?'<b data-pv>'+esc(r.descricao)+'</b> <span class="muted">· '+TIPOS[r.tipo]+'</span>'
+    :'<b data-pv>'+esc(nomeDe(r.patient_id))+'</b> <span class="muted">· '+TIPOS[r.tipo]+(r.descricao?" · "+esc(r.descricao):"")+'</span>';
   return '<li class="fin-linha'+(!desp&&!pago?" pendente":"")+'"><span class="fin-data">'+ddmm(r.data)+'</span><span class="fin-desc">'+titulo+'</span>'+
     '<span class="fin-valor" data-pv>'+brl(total(r))+'</span>'+
     (atraso?'<span class="fin-reaj">'+brl(r.valor)+' + <span data-pv>'+brl(atraso)+'</span> de reajuste</span>':Number(r.acrescimo)>0?'<span class="fin-reaj">inclui <span data-pv>'+brl(r.acrescimo)+'</span> de reajuste</span>':'')+
@@ -278,6 +279,12 @@ document.addEventListener("mousemove",e=>{
   const x=e.clientX-box.left,w=tip.offsetWidth;
   tip.style.left=Math.max(0,Math.min(box.width-w,x+12))+"px";tip.style.top=Math.max(0,e.clientY-box.top-tip.offsetHeight-8)+"px";
 });
+// Importar planilha (fin-importar.js): depois de importar, recarrega o mês e a análise do ano
+function importarHTML(){
+  const I=window.TrilhaFinImport;if(!I)return '<p class="hint">Não consegui abrir o importador. Recarregue a página.</p>';
+  I.mount({sb:F.sb,todas:F.todas,depois:async()=>{F.anoDados=null;await carregar();}});
+  return I.html();
+}
 // no mês de hoje, a data de hoje; em outro mês, o primeiro dia dele
 const dataPadrao=()=>{const h=T.todayKey();return h>=ini()&&h<=fim()?h:ini();};
 function conteudo(){
@@ -290,9 +297,9 @@ function conteudo(){
     '<div class="fin-cards">'+card("Recebido do mês",r.recebido,"")+card("Despesas no mês",r.despesas,"")+card("Saldo do mês",r.saldo,r.saldo<0?"neg":"")+card("A receber (todos os meses)",r.aReceber,"")+'</div>'+
     '<p class="hint">Só você vê. Nada daqui vai para o prontuário, para o app da paciente ou para a IA. É um controle seu: não substitui o contador nem os recibos. Cada valor conta no mês a que se refere, mesmo se o pagamento veio em outro mês.</p>'+
     '</section>'+
-    '<section class="panel"><div class="tabs" role="tablist">'+[["receitas","Receitas"],["despesas","Despesas"],["valores","Valores"],["ano","Análise do ano"]].map(([k,l])=>
+    '<section class="panel"><div class="tabs" role="tablist">'+[["receitas","Receitas"],["despesas","Despesas"],["valores","Valores"],["ano","Análise do ano"],["importar","Importar planilha"]].map(([k,l])=>
       '<button class="tab" role="tab" data-fin="aba" data-arg="'+k+'" aria-selected="'+(F.aba===k)+'">'+l+'</button>').join("")+'</div>'+
-    (F.aba==="despesas"?despesasHTML():F.aba==="valores"?valoresHTML():F.aba==="ano"?anoHTML():receitasHTML())+'</section>';
+    (F.aba==="despesas"?despesasHTML():F.aba==="valores"?valoresHTML():F.aba==="ano"?anoHTML():F.aba==="importar"?importarHTML():receitasHTML())+'</section>';
 }
 function pintar(){const el=document.getElementById("fin-root");if(el)el.innerHTML=conteudo();}
 

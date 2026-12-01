@@ -68,3 +68,16 @@
   body.fin-printing .fin-tit{break-after:avoid}
   .fin-legenda i,.fin-graf{-webkit-print-color-adjust:exact;print-color-adjust:exact}
 }
+
+/* Importar planilha */
+.fimp{display:flex;flex-direction:column;gap:12px}
+.fimp-abas{display:flex;flex-wrap:wrap;gap:6px 14px}
+.fimp-abas label,.fimp-check{flex-direction:row;align-items:center;gap:6px;font-weight:400}
+.fimp-abas input,.fimp-check input{width:auto}
+.fimp-nomes{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.fimp-nomes li{display:grid;grid-template-columns:1fr minmax(160px,240px);align-items:center;gap:8px}
+.fimp-previa{overflow-x:auto}
+.fimp-previa table{width:100%;border-collapse:collapse;font-size:14px}
+.fimp-previa th,.fimp-previa td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
+.fimp-previa td:nth-child(3){white-space:normal;min-width:140px}
+@media (max-width:520px){.fimp-nomes li{grid-template-columns:1fr}}

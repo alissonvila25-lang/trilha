@@ -5,7 +5,9 @@ const T=window.Trilha,CFG=window.TRILHA_CONFIG;
 const sb=window.supabase.createClient(CFG.SUPABASE_URL,CFG.SUPABASE_ANON_KEY);
 
 const S={
-  patients:[],current:null,days:{},realidade:{},tab:"caso",
+  patients:[],current:null,days:{},realidade:{},humor:{},tab:"caso",
+  hasHumor:true, // false enquanto o schema.sql com a coluna days.humor não tiver sido rodado
+  ativMes:null, // Ativação comportamental > Dia a dia: o mês aberto ("2026-11"); vazio = o mês atual
   draft:null,dirty:false,confirm:null,creating:false,busy:false,cmpKind:"week",lib:false,
   hasPhone:true, // false enquanto o schema.sql com a coluna telefone não tiver sido rodado
   tema:"cafe", // paleta escolhida em Cores (guardada na conta dela e na config de cada paciente)
@@ -35,11 +37,15 @@ async function loadPatients(){
 // a lista de pacientes em ordem alfabética, em todo o painel
 function ordenar(){S.patients.sort((a,b)=>String(a.name).localeCompare(String(b.name),"pt-BR",{sensitivity:"base"}));}
 async function loadDays(){
-  S.days={};S.realidade={};
+  S.days={};S.realidade={};S.humor={};
   if(!S.current)return;
-  const {data,error}=await sb.from("days").select("day,done,realidade").eq("patient_id",S.current);
+  let {data,error}=await sb.from("days").select("day,done,realidade"+(S.hasHumor?",humor":"")).eq("patient_id",S.current);
+  // banco ainda sem a coluna do Diário do humor: o resto funciona igual
+  if(error&&S.hasHumor&&(error.code==="42703"||/humor/.test(error.message||""))){
+    S.hasHumor=false;({data,error}=await sb.from("days").select("day,done,realidade").eq("patient_id",S.current));
+  }
   if(error)throw error;
-  data.forEach(d=>{S.days[d.day]=d.done||[];S.realidade[d.day]=d.realidade||{};});
+  data.forEach(d=>{S.days[d.day]=d.done||[];S.realidade[d.day]=d.realidade||{};const h=T.normHumor(d.humor);if(h)S.humor[d.day]=h;});
 }
 async function refresh(){
   try{await loadPatients();await loadDays();}catch(e){T.toast("Não consegui carregar os dados. Confira a internet.");}
@@ -235,7 +241,9 @@ function render(){
   if(p&&S.tab==="caso")window.TrilhaCase.mount({sb,patient:p,addActivities,setCartas,
     // o painel da trilha (pontos, histórico, evolução) aparece nos Recursos como "Ativação comportamental"
     // a Configuração (reforçadores, atividades, comemoração, pontos) fica dentro dela, em "Configurar"
-    ativacao:{html:()=>ativacaoHTML(p),progress:()=>T.totalPoints(p.config,S.days,p.point_offset)+" pts",refresh,dirty:()=>S.dirty}});
+    ativacao:{html:()=>ativacaoHTML(p),progress:()=>T.totalPoints(p.config,S.days,p.point_offset)+" pts",refresh,dirty:()=>S.dirty},
+    // Diário do humor (Recursos): o que ela registra no app, e o que você registra aqui
+    humor:{html:()=>humorHTML(p),progress:()=>{const n=Object.keys(S.humor).length;return n?n+(n>1?" dias":" dia"):(p.config.humor?"liberado":"");}}});
   const nn=document.getElementById("new-name");if(nn)nn.focus();
 }
 
@@ -245,20 +253,119 @@ function cmpArrow(n,unit){
   if(n<0)return '<span class="cmp-down">▼ '+n+' '+unit+'</span>';
   return '<span class="muted">sem mudança</span>';
 }
+const mesDe=k=>k.slice(0,7);
+function mesLabel(m){const [y,mm]=m.split("-").map(Number);const t=new Date(y,mm-1,1).toLocaleDateString("pt-BR",{month:"long",year:"numeric"});return t.charAt(0).toUpperCase()+t.slice(1);}
+function mesMais(m,n){const [y,mm]=m.split("-").map(Number),d=new Date(y,mm-1+n,1);return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0");}
+const primeiroDia=dias=>Object.keys(dias).filter(k=>(dias[k]||[]).length).sort()[0]||null;
+// a comparação mostra o período atual e até 5 anteriores (não antes do primeiro dia com atividade): dá para ver a tendência, não só o último
 function compareHTML(p){
-  const kind=S.cmpKind,c=T.comparePeriods(p.config,S.days,kind);
-  const label=kind==="week"?"Semana":"Mês";
+  const kind=S.cmpKind,ini=primeiroDia(S.days),rows=[];
+  for(let o=0;o>-6;o--){const r=T.periodRange(kind,o);if(o<0&&(!ini||r.end<ini))break;rows.push({o,...T.periodStats(p.config,S.days,r)});}
+  const max=Math.max(1,...rows.map(r=>r.points)),mes=kind==="month",aberto=S.ativMes||mesDe(T.todayKey());
   return '<div class="panel"><h3>Comparar progresso</h3>'+
     '<div class="tabs" role="tablist" style="max-width:240px">'+["week","month"].map(k=>
       '<button class="tab" role="tab" data-cmp="'+k+'" aria-selected="'+(kind===k)+'">'+(k==="week"?"Semanal":"Mensal")+'</button>').join("")+'</div>'+
-    '<div class="cmp-grid">'+
-      '<div class="cmp-col"><span class="eyebrow">'+label+' atual</span><span class="muted" style="font-size:12px">'+fmtShort(c.cur.start)+'–'+fmtShort(c.cur.end)+'</span>'+
-        '<div class="cmp-num">'+c.cur.points+' pts</div><span class="muted" style="font-size:13px">'+c.cur.activeDays+' dia(s) com atividade</span></div>'+
-      '<div class="cmp-col"><span class="eyebrow">'+label+' anterior</span><span class="muted" style="font-size:12px">'+fmtShort(c.prev.start)+'–'+fmtShort(c.prev.end)+'</span>'+
-        '<div class="cmp-num muted">'+c.prev.points+' pts</div><span class="muted" style="font-size:13px">'+c.prev.activeDays+' dia(s) com atividade</span></div>'+
-    '</div>'+
-    '<p class="hint" style="margin-top:4px">Pontos: '+cmpArrow(c.cur.points-c.prev.points,"pts")+' · Dias ativos: '+cmpArrow(c.cur.activeDays-c.prev.activeDays,"dia(s)")+
-    (kind==="week"?" · a semana atual pode estar incompleta ainda.":" · o mês atual pode estar incompleto ainda.")+'</p></div>';
+    '<div class="cmp-hist">'+rows.map((r,i)=>{
+      const ant=rows[i+1],nome=mes?mesLabel(mesDe(r.start)):fmtShort(r.start)+" a "+fmtShort(r.end);
+      const tagA=mes?'button type="button" data-ativmes-ir="'+mesDe(r.start)+'" aria-pressed="'+(aberto===mesDe(r.start))+'"':'div';
+      return '<'+tagA+' class="cmp-row'+(r.o===0?" atual":"")+'"><span class="cmp-nome">'+nome+(r.o===0?' <span class="muted">(em andamento)</span>':'')+'</span>'+
+        '<span class="cmp-bar" aria-hidden="true"><i style="width:'+(r.points?Math.max(3,Math.round(r.points*100/max)):0)+'%"></i></span>'+
+        '<span class="cmp-val"><b>'+r.points+' pts</b> · '+r.activeDays+(r.activeDays===1?' dia':' dias')+'</span>'+
+        '<span class="cmp-delta">'+(ant?cmpArrow(r.points-ant.points,"pts"):'')+'</span></'+(mes?'button':'div')+'>';
+    }).join("")+'</div>'+
+    '<p class="hint" style="margin-top:4px">'+(rows.length<2?'Ainda não há '+(mes?'mês anterior':'semana anterior')+' com atividades para comparar.':'A seta compara com o período de baixo.')+
+    (mes?' Toque num mês para ver o dia a dia dele.':' A semana atual pode estar incompleta ainda.')+'</p></div>';
+}
+// o mês dia a dia: quantas atividades em cada dia (calendário) e quais foram, com a avaliação de Realidade dela
+function diaADiaHTML(p){
+  const t=T.todayKey(),m=S.ativMes||mesDe(t),[y,mm]=m.split("-").map(Number),n=new Date(y,mm,0).getDate(),dow=(new Date(y,mm-1,1).getDay()+6)%7;
+  const ini=primeiroDia(S.days),nomes=new Map(p.config.activities.map(a=>[a.id,a.name]));
+  const dias=[];for(let d=1;d<=n;d++){const k=m+"-"+String(d).padStart(2,"0");dias.push({k,d,ids:S.days[k]||[]});}
+  const max=Math.max(1,...dias.map(x=>x.ids.length)),feitos=dias.filter(x=>x.ids.length);
+  const dataCurta=k=>{const s=T.keyDate(k).toLocaleDateString("pt-BR",{weekday:"short",day:"2-digit",month:"2-digit"}).replace(".","");return s.charAt(0).toUpperCase()+s.slice(1);};
+  return '<div class="panel"><h3>Dia a dia</h3>'+
+    '<div class="ad-nav"><button class="icon-btn" data-ativmes="-1" aria-label="Mês anterior"'+(ini&&mesDe(ini)<m?"":" disabled")+'>‹</button>'+
+      '<b>'+mesLabel(m)+'</b><button class="icon-btn" data-ativmes="1" aria-label="Próximo mês"'+(m<mesDe(t)?"":" disabled")+'>›</button></div>'+
+    '<div class="ad-cal" aria-hidden="true">'+["S","T","Q","Q","S","S","D"].map(x=>'<span class="ad-sem">'+x+'</span>').join("")+
+      (dow?'<span style="grid-column:span '+dow+'"></span>':'')+
+      dias.map(x=>{const q=x.ids.length;return '<span class="ad-dia nv'+(q?Math.min(4,Math.ceil(q*4/max)):0)+(x.k===t?" hoje":"")+(x.k>t?" fut":"")+'"><b>'+x.d+'</b>'+(q?'<small>'+q+'</small>':'')+'</span>';}).join("")+'</div>'+
+    (feitos.length?'<p class="hint">'+feitos.length+(feitos.length>1?' dias':' dia')+' com atividade neste mês, '+feitos.reduce((a,x)=>a+x.ids.length,0)+' no total.</p>'+
+      '<ul class="ad-lista">'+feitos.reverse().map(x=>{const rv=S.realidade[x.k]||{};
+        return '<li><span class="ad-data">'+T.esc(dataCurta(x.k))+'</span><span class="ad-ativs">'+x.ids.map(id=>
+          '<span class="ad-ativ">'+T.esc(nomes.get(id)||"Atividade que saiu da lista")+(rv[id]!=null?' <span class="evo-dot '+T.sudsClass(rv[id])+'" title="'+T.esc(T.realidadeShort(rv[id]))+'">'+rv[id]+'</span>':'')+'</span>').join("")+'</span></li>';
+      }).join("")+'</ul>':'<p class="hint">Nenhuma atividade marcada neste mês.</p>')+'</div>';
+}
+
+/* ---------- Diário do humor (Recursos da Formulação) ----------
+   Ela registra no app (se liberado); você também pode registrar aqui. Gráfico do mês, meses comparados, emoções e o dia a dia. */
+const HM={mes:null,form:null}; // form: {dia,n,e:[],t,novo} enquanto registra ou corrige um dia
+function humorHTML(p){
+  if(HM.pid!==p.id){HM.pid=p.id;HM.form=null;HM.mes=null;}
+  const t=T.todayKey(),m=HM.mes||mesDe(t),[y,mm]=m.split("-").map(Number),n=new Date(y,mm,0).getDate();
+  const ks=Object.keys(S.humor).sort(),ini=ks[0]||null,lib=!!p.config.humor;
+  let h='<div class="panel"><h3>No app dela</h3>'+
+    '<label class="hm-lib"><input type="checkbox" id="app-humor" style="width:auto"'+(lib?" checked":"")+(S.hasHumor?"":" disabled")+'> Diário do humor</label>'+
+    '<p class="hint">'+(lib?'Ela vê a aba Humor no app e registra como se sentiu em cada dia (até 7 dias para trás): uma carinha, as emoções e, se quiser, o que aconteceu.'
+      :'Liberado, ela registra no app como se sentiu em cada dia. Você também pode registrar aqui, numa sessão.')+'</p>'+
+    (S.hasHumor?'':'<p class="hint" style="color:var(--high)">Falta atualizar o banco: rode o arquivo schema.sql no Supabase para o Diário do humor funcionar.</p>')+'</div>';
+  if(HM.form)h+=humorFormHTML();
+  const dias=[];for(let d=1;d<=n;d++){const k=m+"-"+String(d).padStart(2,"0");dias.push({d,k,x:S.humor[k]||null});}
+  const reg=dias.filter(z=>z.x),media=reg.length?reg.reduce((a,z)=>a+z.x.n,0)/reg.length:null;
+  h+='<div class="panel"><div class="hm-topo"><h3>Humor do mês</h3>'+
+    (S.hasHumor&&!HM.form?'<button class="btn ghost cx-small" data-hm="novo">+ Registrar humor</button>':'')+'</div>'+
+    '<div class="ad-nav"><button class="icon-btn" data-hm-mes="-1" aria-label="Mês anterior"'+(ini&&mesDe(ini)<m?"":" disabled")+'>‹</button>'+
+      '<b>'+mesLabel(m)+'</b><button class="icon-btn" data-hm-mes="1" aria-label="Próximo mês"'+(m<mesDe(t)?"":" disabled")+'>›</button></div>'+
+    (reg.length?humorGrafico(dias)+'<p class="hint">'+reg.length+(reg.length>1?' dias registrados':' dia registrado')+' · média '+media.toFixed(1).replace(".",",")+' ('+T.humorLabel(Math.round(media)).toLowerCase()+')</p>'
+      :'<p class="hint">Nenhum registro de humor neste mês.</p>')+'</div>';
+  // meses comparados: média e quantos dias registrados, do atual até 5 anteriores
+  if(ini){
+    const rows=[];for(let i=0;i<6;i++){const mk=mesMais(mesDe(t),-i);if(mk<mesDe(ini))break;const xs=ks.filter(k=>mesDe(k)===mk).map(k=>S.humor[k].n);rows.push({mk,q:xs.length,md:xs.length?xs.reduce((a,b)=>a+b,0)/xs.length:null});}
+    if(rows.length>1)h+='<div class="panel"><h3>Comparar meses</h3><div class="cmp-hist">'+rows.map((r,i)=>{const ant=rows[i+1],dif=r.md!=null&&ant&&ant.md!=null?Math.round((r.md-ant.md)*10)/10:null;
+      return '<button type="button" class="cmp-row" data-hm-ir="'+r.mk+'" aria-pressed="'+(r.mk===m)+'"><span class="cmp-nome">'+mesLabel(r.mk)+(i===0?' <span class="muted">(em andamento)</span>':'')+'</span>'+
+        '<span class="cmp-bar" aria-hidden="true"><i class="'+(r.md!=null?T.humorClass(Math.round(r.md)):'')+'" style="width:'+(r.md!=null?Math.round(r.md*20):0)+'%"></i></span>'+
+        '<span class="cmp-val">'+(r.md!=null?'<b>média '+r.md.toFixed(1).replace(".",",")+'</b> · '+r.q+(r.q>1?' dias':' dia'):'<span class="muted">sem registro</span>')+'</span>'+
+        '<span class="cmp-delta">'+(dif==null?'':dif>0?'<span class="cmp-up">▲ +'+String(dif).replace(".",",")+'</span>':dif<0?'<span class="cmp-down">▼ '+String(dif).replace(".",",")+'</span>':'<span class="muted">igual</span>')+'</span></button>';
+    }).join("")+'</div><p class="hint">Média de 1 (muito mal) a 5 (muito bem). Toque num mês para abrir.</p></div>';
+  }
+  if(reg.length){
+    const cont={};reg.forEach(z=>z.x.e.forEach(e=>{cont[e]=(cont[e]||0)+1;}));
+    const em=Object.entries(cont).sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0]));
+    if(em.length)h+='<div class="panel"><h3>Emoções do mês</h3><div class="hm-emocoes">'+em.map(([e,q])=>'<span class="hm-chip">'+T.esc(e)+' <b>'+q+'</b></span>').join("")+'</div></div>';
+    h+='<div class="panel"><h3>Dia a dia</h3><ul class="hm-lista">'+reg.slice().reverse().map(z=>
+      '<li>'+T.humorFace(z.x.n,30)+'<div class="hm-item"><div class="hm-item-topo"><b>'+T.esc(T.dayLabel(z.k))+'</b><span class="muted">'+T.esc(T.humorLabel(z.x.n))+'</span>'+
+        '<button class="linkish" data-hm-edit="'+z.k+'"'+(S.hasHumor?"":" disabled")+'>Corrigir</button></div>'+
+        (z.x.e.length?'<div class="hm-emocoes">'+z.x.e.map(e=>'<span class="hm-chip">'+T.esc(e)+'</span>').join("")+'</div>':'')+
+        (z.x.t?'<p class="hm-texto" data-pv>'+T.esc(z.x.t)+'</p>':'')+'</div></li>').join("")+'</ul></div>';
+  }
+  return h;
+}
+// gráfico do mês: um ponto por dia registrado (1 embaixo, 5 em cima), ligado só entre dias seguidos
+function humorGrafico(dias){
+  const W=36+dias.length*20,H=150,x=d=>36+(d-.5)*20,yv=v=>12+(5-v)*28;
+  let g='<svg class="hm-graf" viewBox="0 0 '+W+' '+H+'" role="img" aria-label="Humor em cada dia do mês, de 1 (muito mal) a 5 (muito bem)">';
+  for(let v=1;v<=5;v++)g+='<line x1="34" x2="'+(W-4)+'" y1="'+yv(v)+'" y2="'+yv(v)+'" class="hm-grade"/>'+T.humorFace(v,18,' x="8" y="'+(yv(v)-9)+'"');
+  dias.forEach(z=>{if(z.d===1||z.d%5===0)g+='<text x="'+x(z.d)+'" y="'+(H-2)+'" class="hm-eixo">'+z.d+'</text>';});
+  for(let i=1;i<dias.length;i++){const a=dias[i-1],b=dias[i];if(a.x&&b.x)g+='<line x1="'+x(a.d)+'" y1="'+yv(a.x.n)+'" x2="'+x(b.d)+'" y2="'+yv(b.x.n)+'" class="hm-linha"/>';}
+  dias.forEach(z=>{if(z.x)g+='<circle cx="'+x(z.d)+'" cy="'+yv(z.x.n)+'" r="5.5" class="hm-ponto '+T.humorClass(z.x.n)+'"><title>'+T.esc(T.dayLabel(z.k)+": "+T.humorLabel(z.x.n))+'</title></circle>';});
+  return '<div class="hm-graf-box">'+g+'</svg></div>';
+}
+function humorFormHTML(){
+  const f=HM.form,t=T.todayKey();
+  return '<div class="panel hm-form"><h3>'+(f.novo?"Registrar humor":"Corrigir o registro")+'</h3>'+
+    '<label class="cx-inline">Dia <input type="date" id="hm-dia" value="'+T.esc(f.dia)+'" max="'+t+'" style="width:auto"'+(f.novo?"":" disabled")+'></label>'+
+    '<div class="hm-faces" role="radiogroup" aria-label="Como ela se sentiu">'+T.HUMOR.map(([v,l])=>
+      '<button type="button" class="hm-opc" role="radio" data-hm-n="'+v+'" aria-checked="'+(f.n===v)+'">'+T.humorFace(v,36)+'<span>'+l+'</span></button>').join("")+'</div>'+
+    '<span class="eyebrow">Emoções (opcional)</span><div class="hm-emocoes">'+T.EMOCOES.map(e=>
+      '<button type="button" class="hm-chip opc" data-hm-e="'+T.esc(e)+'" aria-pressed="'+f.e.includes(e)+'">'+T.esc(e)+'</button>').join("")+'</div>'+
+    '<label>O que aconteceu (opcional)<textarea id="hm-t" rows="3" maxlength="600">'+T.esc(f.t)+'</textarea></label>'+
+    '<div class="btns"><button class="btn" data-hm="salvar"'+(f.n?"":" disabled")+'>Salvar</button><button class="btn ghost" data-hm="cancelar">Cancelar</button>'+
+      (f.novo?'':'<button class="btn ghost" data-hm="apagar">Apagar o registro</button>')+'</div></div>';
+}
+async function humorGravar(dia,h){
+  const {error}=await sb.from("days").upsert({patient_id:S.current,day:dia,humor:h},{onConflict:"patient_id,day"});
+  if(error)throw error;
+  if(h)S.humor[dia]=T.normHumor(h);else delete S.humor[dia];
+  if(!S.days[dia])S.days[dia]=[];
 }
 function sudsTrailHTML(h){
   if(h.sudsHistory.length)return h.sudsHistory.map(x=>'<b>'+x.value+'</b>'+(x.date?' ('+fmtShort(x.date)+')':' (início)')).join(' → ');
@@ -271,6 +378,7 @@ function ativacaoHTML(p){
     (S.ativTab==="config"?configHTML(p):summaryHTML(p));
 }
 function summaryHTML(p){
+  if(S.ativPid!==p.id){S.ativPid=p.id;S.ativMes=null;} // outra paciente: volta para o mês atual
   const total=T.totalPoints(p.config,S.days,p.point_offset);
   const todayKey=T.todayKey();
   const today=new Set(S.days[todayKey]||[]);
@@ -283,7 +391,7 @@ function summaryHTML(p){
       const rv=realToday[a.id];
       return '<li>'+T.esc(a.name)+' — '+(rv!=null?'<span class="evo-dot '+T.sudsClass(rv)+'" style="margin-left:4px">'+rv+'</span> <span class="muted">'+T.esc(T.realidadeShort(rv))+'</span>':'<span class="muted">ainda sem avaliação da paciente</span>')+'</li>';
     }).join("")+'</ul>':'<p class="hint">Nada marcado hoje ainda.</p>')+'</div>'+
-    compareHTML(p)+
+    compareHTML(p)+diaADiaHTML(p)+
     '<div style="display:flex;flex-direction:column;gap:6px"><span class="eyebrow">Pontos por dia · últimos 14 dias</span>'+T.weekHTML(p.config,S.days,14)+'</div>'+
     (hist.length?'<div class="panel"><h3>Evolução por atividade</h3>'+
       '<p class="hint">Como ela avaliou cada vez que fez, na ordem em que aconteceu. Se os números forem caindo, é sinal de que a ansiedade real está diminuindo com a exposição.</p>'+
@@ -379,6 +487,7 @@ function accessHTML(p){
     '<div class="qr" id="qr"></div>'+
     '<h4 style="margin:8px 0 0">O que aparece no app dela</h4>'+
     '<label style="flex-direction:row;align-items:center;gap:8px;font-weight:400"><input type="checkbox" id="app-trilha" style="width:auto"'+(T.temTrilha(p.config,S.days)?" checked":"")+'>Atividades e Reforçadores</label>'+
+    '<label style="flex-direction:row;align-items:center;gap:8px;font-weight:400"><input type="checkbox" id="app-humor" style="width:auto"'+(p.config.humor?" checked":"")+(S.hasHumor?"":" disabled")+'>Diário do humor</label>'+
     '<p class="hint">Cartas de intimidade: '+(p.config.cartas?'liberadas. Para tirar, vá em Formulação → Cartas de intimidade.':'não liberadas. Para liberar, vá em Formulação → Cartas de intimidade.')+'</p>'+
     '<p class="hint">Quem tiver esse link consegue abrir o app dela. Se ele vazar, gere um código novo: o link antigo para de funcionar e você envia o novo.</p>'+
     '<div class="btns">'+(cf==="token"?'<button class="btn warn" data-confirm="token">Confirmar: trocar código</button><button class="btn ghost" data-confirm="no">Cancelar</button>':'<button class="btn ghost" data-ask="token">Gerar novo código</button>')+'</div></div>'+
@@ -430,6 +539,24 @@ document.addEventListener("click",async e=>{
     return;
   }
   if(ds.cmp){S.cmpKind=ds.cmp;render();return;}
+  if(ds.ativmes){S.ativMes=mesMais(S.ativMes||mesDe(T.todayKey()),Number(ds.ativmes));render();return;}
+  if(ds.ativmesIr){S.ativMes=ds.ativmesIr;render();const el=document.querySelector(".ad-nav");if(el)el.scrollIntoView({block:"nearest",behavior:"smooth"});return;}
+  if(ds.hmMes){HM.mes=mesMais(HM.mes||mesDe(T.todayKey()),Number(ds.hmMes));render();return;}
+  if(ds.hmIr){HM.mes=ds.hmIr;render();return;}
+  if(ds.hmN){if(HM.form){HM.form.n=Number(ds.hmN);render();}return;}
+  if(ds.hmE){if(HM.form){const e=ds.hmE,l=HM.form.e;HM.form.e=l.includes(e)?l.filter(x=>x!==e):[...l,e];render();}return;}
+  if(ds.hmEdit){const x=S.humor[ds.hmEdit];if(!x)return;HM.form={dia:ds.hmEdit,n:x.n,e:[...x.e],t:x.t,novo:false};render();window.scrollTo({top:0,behavior:"smooth"});return;}
+  if(ds.hm){
+    const t=T.todayKey();
+    if(ds.hm==="novo"){HM.form={dia:t,n:S.humor[t]?S.humor[t].n:null,e:S.humor[t]?[...S.humor[t].e]:[],t:S.humor[t]?S.humor[t].t:"",novo:true};render();return;}
+    if(ds.hm==="cancelar"){HM.form=null;render();return;}
+    const f=HM.form;if(!f||!p)return;
+    if(ds.hm==="salvar"&&(!f.n||!f.dia||f.dia>t)){T.toast("Escolha a carinha e um dia até hoje.");return;}
+    S.busy=true;
+    try{await humorGravar(f.dia,ds.hm==="apagar"?null:{n:f.n,e:f.e,t:String(f.t||"").trim()});HM.form=null;HM.mes=mesDe(f.dia);T.toast(ds.hm==="apagar"?"Registro apagado.":"Humor registrado.");}
+    catch(_){T.toast("Não consegui salvar. Confira a internet e tente de novo.");}
+    S.busy=false;render();return;
+  }
   if(ds.ativ){
     if(ds.ativ===S.ativTab)return;
     if(S.dirty){T.toast(SALVE_CFG);return;}
@@ -547,7 +674,8 @@ document.addEventListener("click",async e=>{
       }).sort(T.bySuds),
       // as cartas liberadas no app (Cartas de intimidade) e o que aparece lá não passam por esta tela: seguem como estão
       ...(p.config.cartas?{cartas:p.config.cartas}:{}),
-      ...(p.config.trilha===true||p.config.trilha===false?{trilha:p.config.trilha}:{})
+      ...(p.config.trilha===true||p.config.trilha===false?{trilha:p.config.trilha}:{}),
+      ...(p.config.humor?{humor:true}:{})
     };
     // um reforçador que ficou mais caro (ou sumiu) volta a poder ser comemorado dessa vez em diante;
     // nunca AUMENTA a contagem aqui — se baratear e passar a valer mais vezes, quem faz o app da
@@ -584,7 +712,16 @@ document.addEventListener("input",e=>{
   }
 });
 
+document.addEventListener("input",e=>{if(e.target.id==="hm-t"&&HM.form)HM.form.t=e.target.value;});
 document.addEventListener("change",async e=>{
+  if(e.target.id==="app-humor"){
+    const p=cur(),on=e.target.checked;if(!p)return;
+    const {humor:_h,...resto}=p.config;
+    if(await savePatient({config:on?{...resto,humor:true}:resto},on?"Diário do humor liberado: ela vê a aba Humor no app.":"O Diário do humor saiu do app dela. O que ela já registrou continua aqui."))render();
+    else e.target.checked=!on;
+    return;
+  }
+  if(e.target.id==="hm-dia"){if(HM.form){HM.form.dia=e.target.value;const x=S.humor[e.target.value];if(x){HM.form.n=x.n;HM.form.e=[...x.e];HM.form.t=x.t;}render();}return;}
   if(e.target.id==="app-trilha"){
     const p=cur(),on=e.target.checked;if(!p)return;
     if(await savePatient({config:{...p.config,trilha:on}},on?"Atividades e Reforçadores aparecem no app dela.":"Atividades e Reforçadores saíram do app dela."))render();
@@ -636,7 +773,7 @@ document.addEventListener("submit",async e=>{
 });
 
 document.addEventListener("visibilitychange",()=>{
-  if(document.visibilityState==="visible"&&!document.getElementById("main").hidden&&!S.dirty&&!S.lib&&S.tab==="caso"&&window.TrilhaCase.section()==="ativacao")refresh();
+  if(document.visibilityState==="visible"&&!document.getElementById("main").hidden&&!S.dirty&&!S.lib&&S.tab==="caso"&&["ativacao","humor"].includes(window.TrilhaCase.section()))refresh();
 });
 
 /* ---------- início ---------- */
