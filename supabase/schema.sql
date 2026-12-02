@@ -104,6 +104,45 @@ create policy "dona gerencia dias" on public.days
 
 -- ---------- Funções usadas pelo app da paciente (sem login) ----------
 
+-- Escalas (recurso Escalas): respostas da paciente pelo app (ela responde o que a psicóloga pediu em config.escalas)
+-- ou aplicadas pela psicóloga na sessão. Uma resposta por escala por dia; a pontuação é calculada no painel.
+create table if not exists public.escala_respostas (
+  id         uuid primary key default gen_random_uuid(),
+  patient_id uuid not null references public.patients (id) on delete cascade,
+  escala     text not null check (escala ~ '^[a-z0-9_]{2,30}$'),
+  dia        date not null,
+  respostas  smallint[] not null check (array_length(respostas, 1) between 1 and 100 and 0 <= all (respostas) and 9 >= all (respostas)),
+  origem     text not null default 'app' check (origem in ('app','sessao')),
+  created_at timestamptz not null default now(),
+  unique (patient_id, escala, dia)
+);
+alter table public.escala_respostas enable row level security;
+drop policy if exists "dona gerencia escalas" on public.escala_respostas;
+create policy "dona gerencia escalas" on public.escala_respostas
+  for all to authenticated
+  using (exists (select 1 from public.patients p where p.id = patient_id and p.owner = auth.uid()))
+  with check (exists (select 1 from public.patients p where p.id = patient_id and p.owner = auth.uid()));
+revoke all on public.escala_respostas from anon;
+
+-- ---------- Exercícios e materiais: o que a paciente registra no app, nos exercícios que a psicóloga liberou ----------
+-- (config.exercicios). Cada registro é um objeto curto (os campos do exercício); a paciente vê os dela de volta no app.
+create table if not exists public.exercicio_registros (
+  id         uuid primary key default gen_random_uuid(),
+  patient_id uuid not null references public.patients (id) on delete cascade,
+  exercicio  text not null check (exercicio ~ '^[a-z0-9_]{2,30}$'),
+  dados      jsonb not null check (jsonb_typeof(dados) = 'object' and pg_column_size(dados) < 20000),
+  created_at timestamptz not null default now()
+);
+create index if not exists exercicio_registros_pac on public.exercicio_registros (patient_id, created_at);
+alter table public.exercicio_registros enable row level security;
+drop policy if exists "dona gerencia exercicios" on public.exercicio_registros;
+create policy "dona gerencia exercicios" on public.exercicio_registros
+  for all to authenticated
+  using (exists (select 1 from public.patients p where p.id = patient_id and p.owner = auth.uid()))
+  with check (exists (select 1 from public.patients p where p.id = patient_id and p.owner = auth.uid()));
+revoke all on public.exercicio_registros from anon;
+
+
 create or replace function public.patient_state(p_token text)
 returns json
 language sql
@@ -121,7 +160,16 @@ as $$
     'realidade', coalesce((select json_object_agg(d.day::text, d.realidade)
                       from public.days d where d.patient_id = p.id), '{}'::json),
     'humor', coalesce((select json_object_agg(d.day::text, d.humor)
-                      from public.days d where d.patient_id = p.id and d.humor is not null), '{}'::json)
+                      from public.days d where d.patient_id = p.id and d.humor is not null), '{}'::json),
+    'escalas', coalesce((select json_object_agg(x.escala, x.ultimo)
+                      from (select r.escala, max(r.dia)::text as ultimo from public.escala_respostas r
+                            where r.patient_id = p.id group by r.escala) x), '{}'::json),
+    -- os registros dela nos exercícios (os 30 mais recentes de cada), para ver de novo no app
+    'exercicios', coalesce((select json_object_agg(x.exercicio, x.itens) from (
+                      select r.exercicio, json_agg(json_build_object('em', r.created_at, 'dados', r.dados) order by r.created_at desc) as itens
+                      from (select r2.*, row_number() over (partition by r2.exercicio order by r2.created_at desc) as n
+                            from public.exercicio_registros r2 where r2.patient_id = p.id) r
+                      where r.n <= 30 group by r.exercicio) x), '{}'::json)
   )
   from public.patients p
   where p.token = upper(p_token);
@@ -223,9 +271,15 @@ begin
     if jsonb_typeof(p_humor->'t') = 'string' then
       v_t := left(p_humor->>'t', 600);
     end if;
+    -- ela escolheu guardar o que escreveu só no celular: o texto não fica aqui, só a marca de que existe
+    if p_humor->'p' = 'true'::jsonb then
+      v_t := '';
+    end if;
   end if;
   insert into public.days (patient_id, day, humor, updated_at)
-  values (v_id, p_day, case when p_humor is null then null else jsonb_build_object('n', v_n, 'e', v_e, 't', v_t) end, now())
+  values (v_id, p_day, case when p_humor is null then null
+                            when p_humor->'p' = 'true'::jsonb then jsonb_build_object('n', v_n, 'e', v_e, 't', v_t, 'p', true)
+                            else jsonb_build_object('n', v_n, 'e', v_e, 't', v_t) end, now())
   on conflict (patient_id, day)
   do update set humor = excluded.humor, updated_at = now();
   return true;
@@ -517,6 +571,45 @@ grant execute on function public.ia_registrar(text, text, numeric) to authentica
 revoke all on function public.ia_cota() from public, anon;
 grant execute on function public.ia_cota() to authenticated;
 
+-- Escala respondida pelo app: só a que a psicóloga pediu (config.escalas), com uma resposta por item (0 a 3; na SAST, 0 ou 1).
+-- Uma por dia (responder de novo no mesmo dia troca). O número de itens de cada escala fica aqui, como no painel.
+create or replace function public.patient_responder_escala(p_token text, p_escala text, p_respostas int[])
+returns boolean
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_id uuid;
+  v_cfg jsonb;
+  v_today date := (now() at time zone 'America/Sao_Paulo')::date;
+  v_n int;
+  v_max int;
+begin
+  select id, config into v_id, v_cfg from public.patients where token = upper(p_token);
+  if v_id is null then
+    return false;
+  end if;
+  if jsonb_typeof(v_cfg->'escalas') is distinct from 'array'
+     or not exists (select 1 from jsonb_array_elements(v_cfg->'escalas') e where e->>'id' = p_escala) then
+    raise exception 'escala não pedida';
+  end if;
+  v_n := case p_escala when 'dass21' then 21 when 'phq9' then 9 when 'gad7' then 7 when 'sast' then 25 end;
+  v_max := case p_escala when 'sast' then 1 else 3 end;
+  if v_n is null or coalesce(array_length(p_respostas, 1), 0) <> v_n then
+    raise exception 'respostas incompletas';
+  end if;
+  if exists (select 1 from unnest(p_respostas) x where x is null or x < 0 or x > v_max) then
+    raise exception 'resposta inválida';
+  end if;
+  insert into public.escala_respostas (patient_id, escala, dia, respostas, origem)
+  values (v_id, p_escala, v_today, p_respostas::smallint[], 'app')
+  on conflict (patient_id, escala, dia)
+  do update set respostas = excluded.respostas, origem = 'app', created_at = now();
+  return true;
+end;
+$$;
+
 -- o schema "storage" só existe no Supabase de verdade (o banco de teste local não tem)
 do $$ begin
   if exists (select 1 from pg_namespace where nspname = 'storage') then
@@ -541,6 +634,8 @@ grant execute on function public.patient_state(text) to anon, authenticated;
 grant execute on function public.patient_set_day(text, date, text[], jsonb) to anon, authenticated;
 grant execute on function public.patient_set_celebrated(text, jsonb) to anon, authenticated;
 grant execute on function public.patient_set_humor(text, date, jsonb) to anon, authenticated;
+revoke all on function public.patient_responder_escala(text, text, int[]) from public;
+grant execute on function public.patient_responder_escala(text, text, int[]) to anon, authenticated;
 grant execute on function public.new_patient_token() to authenticated;
 -- o Supabase concede EXECUTE a anon por padrão em funções novas; o gerador de códigos é só da psicóloga
 revoke execute on function public.new_patient_token() from anon;
@@ -550,12 +645,14 @@ revoke execute on function public.new_patient_token() from anon;
 -- Se a paciente for excluída, o lançamento fica, sem o vínculo: os totais do mês não mudam.
 create table if not exists public.fin_pacientes (
   patient_id uuid primary key references public.patients (id) on delete cascade,
-  modo       text not null default 'sessao' check (modo in ('sessao','mensal','quinzenal')),
+  modo       text not null default 'sessao' check (modo in ('sessao','mensal','quinzenal','pacote')),
   valor      numeric(10,2) check (valor >= 0)
 );
 -- banco criado antes do quinzenal: troca a regra da coluna
 alter table public.fin_pacientes drop constraint if exists fin_pacientes_modo_check;
-alter table public.fin_pacientes add constraint fin_pacientes_modo_check check (modo in ('sessao','mensal','quinzenal'));
+alter table public.fin_pacientes add constraint fin_pacientes_modo_check check (modo in ('sessao','mensal','quinzenal','pacote'));
+-- pacote: quantas sessões vêm em cada pacote (o valor é o do pacote inteiro)
+alter table public.fin_pacientes add column if not exists sessoes smallint check (sessoes is null or sessoes between 1 and 60);
 alter table public.fin_pacientes enable row level security;
 drop policy if exists "dona gerencia valores" on public.fin_pacientes;
 create policy "dona gerencia valores" on public.fin_pacientes
@@ -567,7 +664,7 @@ revoke all on public.fin_pacientes from anon;
 create table if not exists public.fin_lancamentos (
   id         uuid primary key default gen_random_uuid(),
   owner      uuid not null default auth.uid() references auth.users (id) on delete cascade,
-  tipo       text not null check (tipo in ('sessao','falta','mensalidade','despesa')),
+  tipo       text not null check (tipo in ('sessao','falta','mensalidade','despesa','pacote')),
   patient_id uuid references public.patients (id) on delete set null,
   data       date not null,
   valor      numeric(10,2) not null check (valor >= 0),
@@ -578,6 +675,12 @@ create table if not exists public.fin_lancamentos (
 );
 -- reajuste por atraso cobrado ao receber; fica separado para desfazer e para o valor combinado não se perder
 alter table public.fin_lancamentos add column if not exists acrescimo numeric(10,2) not null default 0 check (acrescimo >= 0);
+-- pacote de sessões pago de uma vez: as sessões da agenda, a partir da data do pacote, vão descontando dele
+alter table public.fin_lancamentos add column if not exists sessoes smallint check (sessoes is null or sessoes between 1 and 60);
+alter table public.fin_lancamentos drop constraint if exists fin_lancamentos_tipo_check;
+alter table public.fin_lancamentos add constraint fin_lancamentos_tipo_check check (tipo in ('sessao','falta','mensalidade','despesa','pacote'));
+alter table public.fin_lancamentos drop constraint if exists fin_pacote_sessoes;
+alter table public.fin_lancamentos add constraint fin_pacote_sessoes check (tipo <> 'pacote' or sessoes is not null);
 create index if not exists fin_lancamentos_data on public.fin_lancamentos (owner, data);
 create index if not exists fin_lancamentos_pago on public.fin_lancamentos (owner, pago_em);
 -- uma mensalidade por paciente em cada mês
@@ -622,6 +725,26 @@ create policy "dona gerencia excecoes" on public.agenda_excecoes
   using (exists (select 1 from public.patients p where p.id = patient_id and p.owner = auth.uid()))
   with check (exists (select 1 from public.patients p where p.id = patient_id and p.owner = auth.uid()));
 revoke all on public.agenda_excecoes from anon;
+
+-- Horários bloqueados na agenda (supervisão, estudo, almoço, folga). Hora vazia = o dia todo; semanal = repete toda semana
+-- a partir da data. Só dela: não vão para o link do Google nem para o app da paciente.
+create table if not exists public.agenda_bloqueios (
+  id       uuid primary key default gen_random_uuid(),
+  owner    uuid not null default auth.uid() references auth.users (id) on delete cascade,
+  data     date not null,
+  hora_ini time,
+  hora_fim time,
+  motivo   text not null default '' check (char_length(motivo) <= 60),
+  semanal  boolean not null default false,
+  check (hora_ini is null or hora_fim is null or hora_fim > hora_ini)
+);
+alter table public.agenda_bloqueios enable row level security;
+drop policy if exists "dona gerencia bloqueios" on public.agenda_bloqueios;
+create policy "dona gerencia bloqueios" on public.agenda_bloqueios
+  for all to authenticated
+  using (owner = auth.uid())
+  with check (owner = auth.uid());
+revoke all on public.agenda_bloqueios from anon;
 
 -- Agenda e Google Agenda, de cada psicóloga: feed_token = código do link que o Google Agenda assina (vazio = desligado);
 -- duracao = minutos de cada sessão nesse link; google_url = o "endereço secreto no formato iCal" da agenda dela no Google,
@@ -679,3 +802,146 @@ end;
 $$;
 revoke all on function public.agenda_feed(text) from public;
 grant execute on function public.agenda_feed(text) to anon, authenticated;
+
+-- ---------- Secretária: vê e cuida só da Agenda e do Financeiro de uma psicóloga ----------
+-- A psicóloga cadastra o e-mail dela aqui; a conta da secretária é criada por quem administra o Organizer (Supabase >
+-- Authentication > Add user, com o e-mail confirmado). Vale só e-mail confirmado: sem isso, alguém poderia criar uma conta
+-- com o e-mail de outra pessoa. A secretária nunca lê a ficha, as notas, o app (days), as escalas nem a tabela patients:
+-- os nomes e o celular chegam por secretaria_contexto().
+create table if not exists public.equipe (
+  owner      uuid not null default auth.uid() references auth.users (id) on delete cascade,
+  email      text not null check (char_length(email) between 5 and 254 and email = lower(email) and email ~ '^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$'),
+  papel      text not null default 'secretaria' check (papel in ('secretaria')),
+  created_at timestamptz not null default now(),
+  primary key (owner, email)
+);
+
+-- e-mail (confirmado) de quem está logada; null se não confirmado
+create or replace function public.meu_email_confirmado()
+returns text language sql stable security definer set search_path = '' as $$
+  select lower(u.email) from auth.users u where u.id = auth.uid() and u.email_confirmed_at is not null;
+$$;
+-- quem está logada é secretária desta psicóloga?
+create or replace function public.sou_secretaria_de(p_owner uuid)
+returns boolean language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from public.equipe e where e.owner = p_owner and e.email = public.meu_email_confirmado());
+$$;
+-- a paciente é de uma psicóloga de quem ela é secretária?
+create or replace function public.secretaria_do_paciente(p_patient uuid)
+returns boolean language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from public.patients p where p.id = p_patient and public.sou_secretaria_de(p.owner));
+$$;
+-- a paciente pertence a esta psicóloga? (para lançamento no financeiro dela)
+create or replace function public.paciente_de(p_patient uuid, p_owner uuid)
+returns boolean language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from public.patients p where p.id = p_patient and p.owner = p_owner);
+$$;
+
+alter table public.equipe enable row level security;
+drop policy if exists "dona gerencia equipe" on public.equipe;
+create policy "dona gerencia equipe" on public.equipe
+  for all to authenticated
+  using (owner = auth.uid())
+  with check (owner = auth.uid());
+drop policy if exists "secretaria ve o proprio vinculo" on public.equipe;
+create policy "secretaria ve o proprio vinculo" on public.equipe
+  for select to authenticated
+  using (email = public.meu_email_confirmado());
+revoke all on public.equipe from anon;
+
+-- o que a secretária precisa para trabalhar: de quem ela é secretária, a regra de atraso da psicóloga e as pacientes
+-- (só nome e celular; as arquivadas ficam de fora). Quem não é secretária de ninguém recebe null.
+create or replace function public.secretaria_contexto()
+returns json language plpgsql stable security definer set search_path = '' as $$
+declare
+  v_email text := public.meu_email_confirmado();
+  v_owner uuid;
+  v_meta jsonb;
+  v_arq jsonb;
+begin
+  if v_email is null then
+    return null;
+  end if;
+  select e.owner into v_owner from public.equipe e where e.email = v_email and e.owner <> auth.uid() order by e.created_at limit 1;
+  if v_owner is null then
+    return null;
+  end if;
+  select coalesce(to_jsonb(u) -> 'raw_user_meta_data', '{}'::jsonb) into v_meta from auth.users u where u.id = v_owner;
+  v_arq := case when jsonb_typeof(v_meta -> 'arquivados') = 'array' then v_meta -> 'arquivados' else '[]'::jsonb end;
+  return json_build_object(
+    'dono', v_owner,
+    'fin', coalesce(v_meta -> 'fin', '{}'::jsonb),
+    'pacientes', coalesce((select json_agg(json_build_object('id', p.id, 'name', p.name, 'telefone', p.telefone, 'created_at', p.created_at) order by p.name)
+                           from public.patients p where p.owner = v_owner and not (v_arq ? p.id::text)), '[]'::json)
+  );
+end;
+$$;
+
+-- o que ela pode fazer: horários, desmarcar/remarcar, bloqueios, valores e lançamentos da psicóloga
+drop policy if exists "secretaria gerencia horarios" on public.agenda_horarios;
+create policy "secretaria gerencia horarios" on public.agenda_horarios for all to authenticated
+  using (public.secretaria_do_paciente(patient_id)) with check (public.secretaria_do_paciente(patient_id));
+drop policy if exists "secretaria gerencia excecoes" on public.agenda_excecoes;
+create policy "secretaria gerencia excecoes" on public.agenda_excecoes for all to authenticated
+  using (public.secretaria_do_paciente(patient_id)) with check (public.secretaria_do_paciente(patient_id));
+drop policy if exists "secretaria gerencia bloqueios" on public.agenda_bloqueios;
+create policy "secretaria gerencia bloqueios" on public.agenda_bloqueios for all to authenticated
+  using (public.sou_secretaria_de(owner)) with check (public.sou_secretaria_de(owner));
+drop policy if exists "secretaria gerencia valores" on public.fin_pacientes;
+create policy "secretaria gerencia valores" on public.fin_pacientes for all to authenticated
+  using (public.secretaria_do_paciente(patient_id)) with check (public.secretaria_do_paciente(patient_id));
+drop policy if exists "secretaria gerencia lancamentos" on public.fin_lancamentos;
+create policy "secretaria gerencia lancamentos" on public.fin_lancamentos for all to authenticated
+  using (public.sou_secretaria_de(owner))
+  with check (public.sou_secretaria_de(owner) and (patient_id is null or public.paciente_de(patient_id, owner)));
+
+revoke all on function public.meu_email_confirmado() from public, anon;
+revoke all on function public.sou_secretaria_de(uuid) from public, anon;
+revoke all on function public.secretaria_do_paciente(uuid) from public, anon;
+revoke all on function public.paciente_de(uuid, uuid) from public, anon;
+revoke all on function public.secretaria_contexto() from public, anon;
+grant execute on function public.meu_email_confirmado() to authenticated;
+grant execute on function public.sou_secretaria_de(uuid) to authenticated;
+grant execute on function public.secretaria_do_paciente(uuid) to authenticated;
+grant execute on function public.paciente_de(uuid, uuid) to authenticated;
+grant execute on function public.secretaria_contexto() to authenticated;
+
+create or replace function public.patient_registrar_exercicio(p_token text, p_exercicio text, p_dados jsonb)
+returns boolean
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_id uuid;
+  v_cfg jsonb;
+  v_key text;
+  v_val jsonb;
+begin
+  select id, config into v_id, v_cfg from public.patients where token = upper(p_token);
+  if v_id is null then
+    return false;
+  end if;
+  if jsonb_typeof(v_cfg->'exercicios') is distinct from 'array'
+     or not exists (select 1 from jsonb_array_elements(v_cfg->'exercicios') e where e->>'id' = p_exercicio) then
+    raise exception 'exercício não liberado';
+  end if;
+  if p_dados is null or jsonb_typeof(p_dados) <> 'object' or (select count(*) from jsonb_each(p_dados)) not between 1 and 20 then
+    raise exception 'registro inválido';
+  end if;
+  for v_key, v_val in select key, value from jsonb_each(p_dados) loop
+    if v_key !~ '^[a-z0-9_]{1,30}$' or jsonb_typeof(v_val) not in ('string','number','boolean')
+       or (jsonb_typeof(v_val) = 'string' and char_length(v_val #>> '{}') > 1500) then
+      raise exception 'campo inválido';
+    end if;
+  end loop;
+  -- um link vazado não vira jeito de encher o banco
+  if (select count(*) from public.exercicio_registros where patient_id = v_id and created_at > now() - interval '1 day') >= 40 then
+    raise exception 'muitos registros hoje';
+  end if;
+  insert into public.exercicio_registros (patient_id, exercicio, dados) values (v_id, p_exercicio, p_dados);
+  return true;
+end;
+$$;
+revoke all on function public.patient_registrar_exercicio(text, text, jsonb) from public;
+grant execute on function public.patient_registrar_exercicio(text, text, jsonb) to anon, authenticated;

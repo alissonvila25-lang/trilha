@@ -10,8 +10,8 @@ const hoje0=new Date();
 const F={sb:null,pacientes:[],todas:[],ano:hoje0.getFullYear(),mes:hoje0.getMonth(),aba:"receitas",
   dados:null,valores:{},despAnt:[],erro:false,semTabela:false,pedido:0,busy:false,editar:null,apagar:null,
   horarios:{},excecoes:[],cfg:{},anoRel:hoje0.getFullYear(),anoDados:null,anoErro:false,pedidoAno:0};
-const COLS="id,tipo,patient_id,data,valor,pago_em,descricao,acrescimo";
-const TIPOS={sessao:"Sessão",falta:"Falta cobrada",mensalidade:"Mensalidade",despesa:"Despesa"};
+const COLS="id,tipo,patient_id,data,valor,pago_em,descricao,acrescimo,sessoes";
+const TIPOS={sessao:"Sessão",falta:"Falta cobrada",mensalidade:"Mensalidade",despesa:"Despesa",pacote:"Pacote"};
 
 const key=(a,m,d)=>T.todayKey(new Date(a,m,d));
 const ini=()=>key(F.ano,F.mes,1),fim=()=>key(F.ano,F.mes+1,0);
@@ -33,23 +33,27 @@ const MESES=["jan","fev","mar","abr","mai","jun","jul","ago","set","out","nov","
 
 /* ---------- dados ---------- */
 async function pedir(q){const {data,error}=await q;if(error)throw error;return data||[];}
-const tab=()=>F.sb.from("fin_lancamentos");
+// secretária: o que ela lança fica no financeiro da psicóloga (owner = a psicóloga)
+const comDono=v=>!F.dono?v:Array.isArray(v)?v.map(r=>({...r,owner:F.dono})):{...v,owner:F.dono};
+const tab=()=>{const q=F.sb.from("fin_lancamentos");if(F.dono){const ins=q.insert.bind(q);q.insert=(v,o)=>ins(comDono(v),o);}return q;};
 async function carregar(){
   const pedido=++F.pedido,a=ini(),b=fim();
   try{
-    const [doMes,pend,vals,ant,hs,ex]=await Promise.all([
+    const [doMes,pend,vals,ant,hs,ex,pks]=await Promise.all([
       pedir(tab().select(COLS).gte("data",a).lte("data",b)),
       pedir(tab().select(COLS).is("pago_em",null).neq("tipo","despesa")),
-      pedir(F.sb.from("fin_pacientes").select("patient_id,modo,valor")),
+      pedir(F.sb.from("fin_pacientes").select("patient_id,modo,valor,sessoes")),
       pedir(tab().select(COLS).eq("tipo","despesa").gte("data",key(F.ano,F.mes-1,1)).lte("data",key(F.ano,F.mes,0))),
       pedir(F.sb.from("agenda_horarios").select("patient_id,frequencia,inicio,hora")),
-      pedir(F.sb.from("agenda_excecoes").select("id,patient_id,data,tipo,hora"))
+      pedir(F.sb.from("agenda_excecoes").select("id,patient_id,data,tipo,hora")),
+      // todos os pacotes, de qualquer mês: as sessões descontam do pacote mesmo que ele tenha sido pago meses antes
+      pedir(tab().select(COLS).eq("tipo","pacote"))
     ]);
     if(pedido!==F.pedido)return;
     const porId=new Map();[...doMes,...pend].forEach(r=>porId.set(r.id,r));
     F.dados=[...porId.values()].sort((x,y)=>x.data<y.data?-1:x.data>y.data?1:0);
     F.valores=Object.fromEntries(vals.map(v=>[v.patient_id,v]));
-    F.despAnt=ant;F.horarios=Object.fromEntries(hs.map(h=>[h.patient_id,h]));F.excecoes=ex;F.erro=false;F.semTabela=false;
+    F.despAnt=ant;F.horarios=Object.fromEntries(hs.map(h=>[h.patient_id,h]));F.excecoes=ex;F.pacotes=pks;F.erro=false;F.semTabela=false;
   }catch(e){
     if(pedido!==F.pedido)return;
     F.semTabela=e&&(e.code==="42P01"||e.code==="PGRST205"||/fin_|agenda_|schema cache|does not exist/.test(e.message||""));
@@ -109,13 +113,38 @@ function mensalidadesFaltando(){
     return [{p,valor:centavos(Number(v.valor)*n),descricao:sessoesTxt(n),rot:p.name+" ("+sessoesTxt(n)+")"}];
   });
 }
+/* Pacotes: quanto de cada pacote já foi usado (sessões da agenda até hoje) e quem precisa de um pacote novo */
+const sessoesTxt0=n=>n===1?"1 sessão":n+" sessões";
+function usoDe(pid){
+  const pk=(F.pacotes||[]).filter(r=>r.patient_id===pid);
+  return Ag().usoPacotes(pk,F.horarios[pid],F.excecoes.filter(e=>e.patient_id===pid),T.todayKey());
+}
+function pacotesAviso(){
+  return F.pacientes.flatMap(p=>{
+    const v=F.valores[p.id];if(!v||v.modo!=="pacote")return [];
+    if(!F.horarios[p.id])return [{p,txt:"sem horário na Agenda: não dá para contar as sessões do pacote",botao:false}];
+    const u=usoDe(p.id),pode=Number(v.valor)>0&&Number(v.sessoes)>0;
+    if(!u.pacotes.length)return [{p,txt:"nenhum pacote lançado ainda",botao:pode,data:T.todayKey()}];
+    const fora=u.sessoes.filter(s=>!s.pacote),ult=u.pacotes[u.pacotes.length-1],rest=u.pacotes.reduce((t,q)=>t+Number(q.sessoes)-q.usadas,0);
+    if(fora.length)return [{p,txt:"o pacote acabou e "+(fora.length===1?"1 sessão já foi feita":fora.length+" sessões já foram feitas")+" fora dele",botao:pode,data:fora[0].data}];
+    if(rest===0)return [{p,txt:"o pacote de "+ddmm(ult.data)+" acabou",botao:pode,data:T.todayKey()}];
+    if(rest===1)return [{p,txt:"falta 1 sessão no pacote",botao:pode,data:T.todayKey()}];
+    return [];
+  });
+}
+// o tipo do lançamento em palavras; no pacote, quantas sessões já foram usadas até hoje
+function tipoTxt(r){
+  if(r.tipo!=="pacote")return TIPOS[r.tipo];
+  const n=Number(r.sessoes)||0,q=r.patient_id?usoDe(r.patient_id).pacotes.find(x=>x.id===r.id):null;
+  return "Pacote de "+sessoesTxt0(n)+(q?" · "+q.usadas+" de "+n+" usadas":"");
+}
 const quinzenaisSemHorario=()=>F.pacientes.filter(p=>{const v=F.valores[p.id];return v&&v.modo==="quinzenal"&&Number(v.valor)>0&&!F.horarios[p.id];});
 
 /* ---------- tela ---------- */
 function linhaHTML(r){
   const desp=!receita(r),pago=!!r.pago_em,ap=F.apagar===r.id,atraso=reajuste(r);
   const titulo=desp?'<b>'+esc(r.descricao||"Despesa")+'</b>':!r.patient_id&&r.descricao?'<b data-pv>'+esc(r.descricao)+'</b> <span class="muted">· '+TIPOS[r.tipo]+'</span>'
-    :'<b data-pv>'+esc(nomeDe(r.patient_id))+'</b> <span class="muted">· '+TIPOS[r.tipo]+(r.descricao?" · "+esc(r.descricao):"")+'</span>';
+    :'<b data-pv>'+esc(nomeDe(r.patient_id))+'</b> <span class="muted">· '+esc(tipoTxt(r))+(r.descricao?" · "+esc(r.descricao):"")+'</span>';
   return '<li class="fin-linha'+(!desp&&!pago?" pendente":"")+'"><span class="fin-data">'+ddmm(r.data)+'</span><span class="fin-desc">'+titulo+'</span>'+
     '<span class="fin-valor" data-pv>'+brl(total(r))+'</span>'+
     (atraso?'<span class="fin-reaj">'+brl(r.valor)+' + <span data-pv>'+brl(atraso)+'</span> de reajuste</span>':Number(r.acrescimo)>0?'<span class="fin-reaj">inclui <span data-pv>'+brl(r.acrescimo)+'</span> de reajuste</span>':'')+
@@ -135,19 +164,22 @@ function receitasHTML(){
   const dev={};ds.filter(r=>!r.pago_em).forEach(r=>{const k=r.patient_id||"";(dev[k]=dev[k]||[]).push(r);});
   const devedores=Object.entries(dev).map(([id,rs])=>({id,nome:nomeDe(id),total:soma(rs),n:rs.length})).sort((x,y)=>x.nome.localeCompare(y.nome,"pt-BR"));
   const pacs=[...F.pacientes];if(ed&&ed.patient_id&&!pacs.some(p=>p.id===ed.patient_id))pacs.push({id:ed.patient_id,name:nomeDe(ed.patient_id)});
-  const tipos=ed&&ed.tipo==="mensalidade"?[["mensalidade","Mensalidade"]]:[["sessao","Sessão realizada"],["falta","Falta cobrada"]];
-  const falta=mensalidadesFaltando(),semHor=quinzenaisSemHorario();
+  const tipos=ed&&ed.tipo==="mensalidade"?[["mensalidade","Mensalidade"]]:ed&&ed.tipo==="pacote"?[["pacote","Pacote de sessões"]]:[["sessao","Sessão realizada"],["falta","Falta cobrada"],["pacote","Pacote de sessões"]];
+  const falta=mensalidadesFaltando(),semHor=quinzenaisSemHorario(),pac=pacotesAviso(),ehPacote=!!(ed&&ed.tipo==="pacote");
   return (falta.length?'<div class="fin-aviso"><span>'+(falta.length===1?"1 mensalidade":falta.length+" mensalidades")+' de '+nomeMes()+' a lançar: <span data-pv>'+esc(falta.map(x=>x.rot).join(", "))+'</span></span>'+
       '<button class="btn cx-small" data-fin="mensalidades">Lançar</button></div>':'')+
     (semHor.length?'<p class="hint">Quinzenal sem horário na Agenda, por isso sem mensalidade calculada: <span data-pv>'+esc(semHor.map(p=>p.name).join(", "))+'</span>.</p>':'')+
+    (pac.length?'<div class="fin-aviso fin-pacotes"><span><b>Pacotes</b></span><ul>'+pac.map(x=>'<li><span><b data-pv>'+esc(x.p.name)+'</b>: '+esc(x.txt)+'</span>'+
+      (x.botao?'<button class="btn cx-small" data-fin="pacote-novo" data-arg="'+esc(x.p.id)+'" data-d="'+x.data+'">Lançar pacote novo</button>':'')+'</li>').join("")+'</ul></div>':'')+
     '<form class="fin-form" id="fin-form-rec"><h4>'+(ed?"Editar lançamento":"Registrar sessão")+'</h4><div class="fin-campos">'+
     '<label>Paciente<select id="fin-pac" required'+(ed&&!ed.patient_id?' disabled':'')+'><option value="">Escolha…</option>'+pacs.map(p=>'<option value="'+esc(p.id)+'"'+(ed&&ed.patient_id===p.id?" selected":"")+' data-pv>'+esc(p.name)+'</option>').join("")+
       (ed&&!ed.patient_id?'<option value="" selected>Paciente excluída</option>':'')+'</select></label>'+
-    '<label>'+(ed&&ed.tipo==="mensalidade"?"Mês de referência (qualquer dia dele)":"Data da sessão")+'<input type="date" id="fin-data" required value="'+(ed?ed.data:dataPadrao())+'"></label>'+
+    '<label><span id="fin-data-rot">'+(ed&&ed.tipo==="mensalidade"?"Mês de referência (qualquer dia dele)":ehPacote?"Início do pacote":"Data da sessão")+'</span><input type="date" id="fin-data" required value="'+(ed?ed.data:dataPadrao())+'"></label>'+
     '<label>Situação<select id="fin-tipo">'+tipos.map(([k,l])=>'<option value="'+k+'"'+(ed&&ed.tipo===k?" selected":"")+'>'+l+'</option>').join("")+'</select></label>'+
     '<label>Valor (R$)<input type="text" id="fin-valor" inputmode="decimal" autocomplete="off" required data-pv value="'+(ed?num(ed.valor):"")+'" placeholder="0,00"></label>'+
-    '<label>Recebido em<input type="date" id="fin-pago" value="'+(ed&&ed.pago_em||"")+'"></label></div>'+
-    '<p class="hint">O valor conta no mês da sessão, mesmo se for pago em outro mês. Deixe "Recebido em" vazio se ainda não recebeu. Falta que você não cobra não precisa ser lançada.</p>'+
+    '<label>Recebido em<input type="date" id="fin-pago" value="'+(ed&&ed.pago_em||"")+'"></label>'+
+    '<label id="fin-sess-campo"'+(ehPacote?'':' hidden')+'>Sessões no pacote<input type="number" id="fin-sessoes" min="1" max="60" step="1" value="'+(ed&&ed.sessoes?ed.sessoes:"")+'"></label></div>'+
+    '<p class="hint">O valor conta no mês da sessão, mesmo se for pago em outro mês. Deixe "Recebido em" vazio se ainda não recebeu. Falta que você não cobra não precisa ser lançada. <b>Pacote</b>: o valor do pacote inteiro; as sessões da Agenda, a partir do início, vão descontando dele.</p>'+
     '<div class="btns"><button class="btn" type="submit">'+(ed?"Salvar":"Registrar")+'</button>'+(ed?'<button class="btn ghost" type="button" data-fin="cancelar">Cancelar</button>':'')+'</div></form>'+
     (devedores.length?'<h4 class="fin-tit">Quem está devendo</h4><ul class="fin-devem">'+devedores.map(d=>'<li><span data-pv>'+esc(d.nome)+'</span><span class="muted">'+(d.n===1?"1 lançamento":d.n+" lançamentos")+'</span><b data-pv>'+brl(d.total)+'</b></li>').join("")+'</ul>':'')+
     '<h4 class="fin-tit">Lançamentos de '+nomeMes()+'</h4>'+(doMes.length?listaHTML(doMes):'<p class="hint">Nada lançado neste mês ainda.</p>')+
@@ -168,6 +200,10 @@ function despesasHTML(){
 }
 // ao lado do valor: o que ele significa para esta paciente neste mês
 function infoModo(pid,modo,valor){
+  if(modo==="pacote"){
+    const v=F.valores[pid]||{},u=F.horarios[pid]?usoDe(pid):null,at=u&&u.pacotes.length?u.pacotes.reduce((t,q)=>t+Number(q.sessoes)-q.usadas,0):null;
+    return '<span class="muted">valor do pacote'+(v.sessoes?' de '+sessoesTxt0(Number(v.sessoes)):'')+(at!=null?' · '+(at===1?"resta 1 sessão":"restam "+at+" sessões"):'')+'</span>';
+  }
   if(modo!=="quinzenal")return "";
   const n=nSessoes(pid,F.ano,F.mes);
   if(n==null)return '<span class="muted">valor por sessão · falta o horário na </span><button class="linkish" type="button" data-act="agenda">Agenda</button>';
@@ -176,17 +212,18 @@ function infoModo(pid,modo,valor){
 function valoresHTML(){
   if(!F.pacientes.length)return '<p class="hint">Nenhuma paciente cadastrada ainda.</p>';
   const c=F.cfg,opt=(v,l,on)=>'<option value="'+v+'"'+(on?" selected":"")+'>'+l+'</option>';
-  return '<p class="hint">Como cada paciente paga. <b>Por sessão</b>: o valor já vem preenchido ao registrar a sessão. <b>Por mês</b>: valor fixo. <b>Quinzenal</b>: paga no começo do mês o valor da sessão vezes as sessões daquele mês na Agenda. Mudar aqui não altera o que já foi lançado. Salva sozinho.</p><ul class="fin-valores">'+
+  return '<p class="hint">Como cada paciente paga. <b>Por sessão</b> (avulsa): o valor já vem preenchido ao registrar a sessão. <b>Por mês</b>: valor fixo. <b>Quinzenal</b>: paga no começo do mês o valor da sessão vezes as sessões daquele mês na Agenda. <b>Pacote</b>: o valor de um pacote de sessões; a Agenda mostra em que sessão do pacote ela está e o Financeiro avisa quando acabar. Mudar aqui não altera o que já foi lançado. Salva sozinho.</p><ul class="fin-valores">'+
     F.pacientes.map(p=>{const v=F.valores[p.id]||{},m=v.modo||"sessao";return '<li><span class="fin-v-nome" data-pv>'+esc(p.name)+'</span>'+
-      '<select data-fin-modo="'+esc(p.id)+'" aria-label="Forma de cobrança">'+opt("sessao","Por sessão",m==="sessao")+opt("mensal","Por mês",m==="mensal")+opt("quinzenal","Quinzenal",m==="quinzenal")+'</select>'+
+      '<select data-fin-modo="'+esc(p.id)+'" aria-label="Forma de cobrança">'+opt("sessao","Por sessão",m==="sessao")+opt("mensal","Por mês",m==="mensal")+opt("quinzenal","Quinzenal",m==="quinzenal")+opt("pacote","Pacote",m==="pacote")+'</select>'+
       '<input type="text" data-fin-valor="'+esc(p.id)+'" inputmode="decimal" autocomplete="off" data-pv aria-label="Valor em reais" placeholder="0,00" value="'+(v.valor!=null?num(v.valor):"")+'">'+
+      (m==="pacote"?'<label class="fin-v-sess"><input type="number" data-fin-sessoes="'+esc(p.id)+'" min="1" max="60" step="1" value="'+esc(v.sessoes||"")+'" aria-label="Sessões no pacote"> sessões</label>':'')+
       '<span class="fin-v-info">'+infoModo(p.id,m,v.valor)+'</span></li>';}).join("")+'</ul>'+
-    '<form class="fin-form" id="fin-form-cfg"><h4>Pagamento em atraso</h4><div class="fin-campos">'+
+    (F.secretaria?'<p class="hint">A regra de pagamento em atraso é definida pela psicóloga.</p>':'<form class="fin-form" id="fin-form-cfg"><h4>Pagamento em atraso</h4><div class="fin-campos">'+
     '<label>Vence no dia<input type="number" id="fin-cfg-dia" min="1" max="31" step="1" value="'+esc(c.dia||"")+'" placeholder="Ex.: 10"></label>'+
     '<label>Depois disso, acrescentar<select id="fin-cfg-tipo">'+opt("pct","% do valor",c.tipo!=="fixo")+opt("fixo","Valor fixo (R$)",c.tipo==="fixo")+'</select></label>'+
     '<label>Quanto<input type="text" id="fin-cfg-valor" inputmode="decimal" autocomplete="off" value="'+(c.valor?num(c.valor):"")+'" placeholder="0,00"></label></div>'+
     '<p class="hint">Vale para quem paga no começo do mês (por mês ou quinzenal). O reajuste é somado uma vez, não por dia de atraso, e só entra na conta quando você escolhe "Recebido com reajuste". Deixe "Quanto" vazio para não usar.</p>'+
-    '<div class="btns"><button class="btn" type="submit">Salvar regra</button></div></form>';
+    '<div class="btns"><button class="btn" type="submit">Salvar regra</button></div></form>');
 }
 /* ---------- análise do ano ---------- */
 function anoContas(){
@@ -297,7 +334,7 @@ function conteudo(){
     '<div class="fin-cards">'+card("Recebido do mês",r.recebido,"")+card("Despesas no mês",r.despesas,"")+card("Saldo do mês",r.saldo,r.saldo<0?"neg":"")+card("A receber (todos os meses)",r.aReceber,"")+'</div>'+
     '<p class="hint">Só você vê. Nada daqui vai para o prontuário, para o app da paciente ou para a IA. É um controle seu: não substitui o contador nem os recibos. Cada valor conta no mês a que se refere, mesmo se o pagamento veio em outro mês.</p>'+
     '</section>'+
-    '<section class="panel"><div class="tabs" role="tablist">'+[["receitas","Receitas"],["despesas","Despesas"],["valores","Valores"],["ano","Análise do ano"],["importar","Importar planilha"]].map(([k,l])=>
+    '<section class="panel"><div class="tabs" role="tablist">'+[["receitas","Receitas"],["despesas","Despesas"],["valores","Valores"],["ano","Análise do ano"],...(F.secretaria?[]:[["importar","Importar planilha"]])].map(([k,l])=>
       '<button class="tab" role="tab" data-fin="aba" data-arg="'+k+'" aria-selected="'+(F.aba===k)+'">'+l+'</button>').join("")+'</div>'+
     (F.aba==="despesas"?despesasHTML():F.aba==="valores"?valoresHTML():F.aba==="ano"?anoHTML():F.aba==="importar"?importarHTML():receitasHTML())+'</section>';
 }
@@ -342,6 +379,11 @@ document.addEventListener("click",async e=>{
     await gravar(tab().update({pago_em:T.todayKey(),acrescimo:reajuste(r)}).eq("id",arg));return;
   }
   if(act==="desfazer"){await gravar(tab().update({pago_em:null,acrescimo:0}).eq("id",arg));return;}
+  if(act==="pacote-novo"){
+    const v=F.valores[arg];if(!v||!(Number(v.valor)>0)||!(Number(v.sessoes)>0))return;
+    await gravar(tab().insert({tipo:"pacote",patient_id:arg,data:b.dataset.d||T.todayKey(),valor:Number(v.valor),sessoes:Number(v.sessoes),pago_em:null}),"Pacote lançado. Marque como recebido quando ela pagar.");
+    return;
+  }
   if(act==="mensalidades"){
     const a=ini(),rows=mensalidadesFaltando().map(x=>({tipo:"mensalidade",patient_id:x.p.id,data:a,valor:x.valor,descricao:x.descricao}));
     if(rows.length)await gravar(tab().insert(rows),rows.length===1?"Mensalidade lançada":rows.length+" mensalidades lançadas");
@@ -376,6 +418,11 @@ document.addEventListener("submit",async e=>{
   if(id==="fin-form-rec"){
     const sel=document.getElementById("fin-pac"),ed=F.editar&&F.dados.find(r=>r.id===F.editar);
     campos={data,valor:v,tipo:document.getElementById("fin-tipo").value,pago_em:document.getElementById("fin-pago").value||null};
+    if(campos.tipo==="pacote"){
+      const n=Number(document.getElementById("fin-sessoes").value);
+      if(!(Number.isInteger(n)&&n>=1&&n<=60)){T.toast("Diga quantas sessões vêm no pacote (de 1 a 60).");return;}
+      campos.sessoes=n;
+    }else campos.sessoes=null;
     if(!sel.disabled)campos.patient_id=sel.value;
     if(!ed&&!campos.patient_id){T.toast("Escolha a paciente.");return;}
   }else campos={data,valor:v,tipo:"despesa",descricao:document.getElementById("fin-desc").value.trim()};
@@ -388,26 +435,40 @@ document.addEventListener("change",async e=>{
   // ao escolher a paciente, o valor dela já vem preenchido (se ela paga por sessão)
   if(t.id==="fin-pac"){
     const v=F.valores[t.value],campo=document.getElementById("fin-valor");
-    if(campo&&!F.editar)campo.value=v&&v.modo==="sessao"&&v.valor!=null?num(v.valor):"";
+    if(campo&&!F.editar){
+      // quem paga por pacote: já vem como pacote, com o valor e as sessões dele
+      if(v&&v.modo==="pacote"){const tp=document.getElementById("fin-tipo");tp.value="pacote";campo.value=v.valor!=null?num(v.valor):"";document.getElementById("fin-sessoes").value=v.sessoes||"";mostraPacote();}
+      else campo.value=v&&v.modo==="sessao"&&v.valor!=null?num(v.valor):"";
+    }
     return;
   }
-  const pid=ds.finModo||ds.finValor;if(!pid)return;
-  const li=t.closest("li"),modo=li.querySelector("[data-fin-modo]").value,txt=li.querySelector("[data-fin-valor]").value;
+  if(t.id==="fin-tipo"){mostraPacote();return;}
+  const pid=ds.finModo||ds.finValor||ds.finSessoes;if(!pid)return;
+  const li=t.closest("li"),modo=li.querySelector("[data-fin-modo]").value,txt=li.querySelector("[data-fin-valor]").value,antes=(F.valores[pid]||{}).modo||"sessao";
+  const sEl=li.querySelector("[data-fin-sessoes]");let sessoes=sEl&&sEl.value?Number(sEl.value):(F.valores[pid]||{}).sessoes||null;
+  if(modo==="pacote"&&!sessoes)sessoes=4;
+  if(sessoes!=null&&!(Number.isInteger(sessoes)&&sessoes>=1&&sessoes<=60)){T.toast("O pacote tem de 1 a 60 sessões.");return;}
   const valor=txt.trim()?lerValor(txt):null;
   if(txt.trim()&&valor==null){T.toast("Confira o valor. Exemplo: 150,00");return;}
   let error;
-  try{({error}=await F.sb.from("fin_pacientes").upsert({patient_id:pid,modo,valor},{onConflict:"patient_id"}));}catch(x){error=x;}
+  try{({error}=await F.sb.from("fin_pacientes").upsert({patient_id:pid,modo,valor,sessoes:modo==="pacote"?sessoes:null},{onConflict:"patient_id"}));}catch(x){error=x;}
   if(error){T.toast("Não consegui salvar. Confira a internet e tente de novo.");return;}
-  F.valores[pid]={patient_id:pid,modo,valor};
+  F.valores[pid]={patient_id:pid,modo,valor,sessoes:modo==="pacote"?sessoes:null};
+  if((modo==="pacote")!==(antes==="pacote")){pintar();return;} // mostra ou tira o campo das sessões
   if(valor!=null)li.querySelector("[data-fin-valor]").value=num(valor);
   li.querySelector(".fin-v-info").innerHTML=infoModo(pid,modo,valor);
 });
 
+function mostraPacote(){
+  const tp=document.getElementById("fin-tipo"),c=document.getElementById("fin-sess-campo"),rot=document.getElementById("fin-data-rot");if(!tp||!c)return;
+  const pk=tp.value==="pacote";c.hidden=!pk;if(rot&&tp.value!=="mensalidade")rot.textContent=pk?"Início do pacote":"Data da sessão";
+}
 window.TrilhaFinanceiro={
   html(){return '<div id="fin-root" style="display:flex;flex-direction:column;gap:18px">'+conteudo()+'</div>';},
   async mount(ctx){
-    F.sb=ctx.sb;F.pacientes=ctx.pacientes;F.todas=ctx.todas;F.apagar=null;
-    try{const {data}=await F.sb.auth.getUser();F.cfg=(data&&data.user&&data.user.user_metadata&&data.user.user_metadata.fin)||{};}catch(_){F.cfg={};}
+    F.sb=ctx.sb;F.pacientes=ctx.pacientes;F.todas=ctx.todas;F.apagar=null;F.dono=ctx.dono||null;F.secretaria=!!ctx.secretaria;
+    if(F.secretaria){F.cfg=ctx.fin||{};if(F.aba==="importar")F.aba="receitas";}
+    else try{const {data}=await F.sb.auth.getUser();F.cfg=(data&&data.user&&data.user.user_metadata&&data.user.user_metadata.fin)||{};}catch(_){F.cfg={};}
     await carregar();
     if(F.aba==="ano")await carregarAno();
   }

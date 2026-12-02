@@ -7,7 +7,21 @@ const T=window.Trilha,esc=T.esc;
 
 // em cima, o que ela usa em todo caso; ao lado, recursos que entram só quando fazem sentido
 const MAIN=[["anamnese","Anamnese"],["metas","Metas (LDM)"],["formulacao","Formulação"],["conceit","Conceitualização"],["plano","Plano de tratamento"],["prontuario","Prontuário"],["notas","Notas de sessão"],["supervisao","Supervisões"]];
-const EXTRA=[["ativacao","Ativação comportamental"],["humor","Diário do humor"],["tarefa","Tarefa gradativa"],["vida","Linha da vida"],["valores","Valores"],["distorcoes","Distorções"],["cartas","Cartas de intimidade"],["ia","Apoio da IA"]];
+const EXTRA=[["ativacao","Ativação comportamental"],["humor","Diário do humor"],["escalas","Escalas"],["exercicios","Exercícios e materiais"],["modelo","Modelo cognitivo"],["tarefa","Tarefa gradativa"],["vida","Linha da vida"],["valores","Valores"],["distorcoes","Distorções"],["cartas","Cartas de intimidade"],["ia","Apoio da IA"]];
+// a "pasta" de recursos: ela escolhe quais aparecem para cada paciente (case_notes.recursos)
+const RECURSO_INFO={
+  ativacao:"Atividades com pontos e reforçadores no app dela, com a avaliação de Realidade e a evolução.",
+  humor:"Ela registra no app como se sentiu no dia (carinha, emoções e um texto). Você vê o mês e compara.",
+  escalas:"Questionários padronizados (DASS-21, PHQ-9, GAD-7, SAST) que você libera no app dela ou aplica na sessão, com a pontuação e a evolução.",
+  exercicios:"Exercícios e leituras que você libera no app dela (registro de pensamentos, respiração, atividades que fazem bem e outros). O que ela registra volta para cá.",
+  modelo:"Psicoeducação do modelo cognitivo: situação, pensamento automático, emoção e comportamento, num diagrama para preencher com ela.",
+  tarefa:"Escada de exposição gradual, do degrau mais fácil ao mais difícil.",
+  vida:"Eventos marcantes da infância, adolescência e vida adulta.",
+  valores:"Questionário de valores (VLQ): importância e sucesso em dez áreas da vida, com o radar.",
+  distorcoes:"As distorções cognitivas mais presentes, com exemplos.",
+  cartas:"Cartas de intimidade para casais, em fases, que você libera no app.",
+  ia:"Uma segunda leitura do caso pela IA, com os nomes trocados antes de enviar."
+};
 const SECTIONS=[...MAIN,...EXTRA];
 
 const ANAMNESE=window.TRILHA_ANAMNESE;
@@ -110,7 +124,7 @@ const lines=s=>str(s).split(/\r?\n/).map(x=>x.replace(/^\s*(?:[-•*]|\d+[.)])\s
 function blank(){
   return {v:1,anamnese:{},vida:{infancia:[],adolescencia:[],adulta:[],historia:""},metas:[],valores:{atual:{},medicoes:[]},
     distorcoes:{},conceit:{situacoes:[{},{},{}]},formulacao:{},ia:{},prontuario:{sessoes:[]},anamnese_paciente:{},anamnese_recebida:null,
-    tarefa:{titulo:"",degraus:[]},notas:{itens:[]},supervisao:{itens:[]},nomes:[],nao_nomes:[],
+    tarefa:{titulo:"",degraus:[]},notas:{itens:[]},supervisao:{itens:[]},modelo:{itens:[]},recursos:null,nomes:[],nao_nomes:[],
     cartas:{fase:"f1",feitas:{},ocultas:[],editadas:{},proprias:[]},
     plano:{fases:[["f1","Fase inicial"],["f2","Fase intermediária"],["f3","Fase final"]].map(([id,nome])=>({id,nome,porque:"",itens:[]})),sugestoes:[]}};
 }
@@ -138,6 +152,9 @@ function normalize(raw){
   const tg=obj(d.tarefa);b.tarefa={titulo:tg.titulo||"",degraus:arr(tg.degraus).map(obj)};
   b.notas={itens:arr(obj(d.notas).itens).map(obj).map(n=>({...n,sugestoes:arr(n.sugestoes).map(obj)}))};
   b.supervisao={itens:arr(obj(d.supervisao).itens).map(obj).map(x=>x.id?x:{...x,id:uid("sv")})};
+  b.modelo={itens:arr(obj(d.modelo).itens).map(obj).map(x=>x.id?x:{...x,id:uid("mc")})};
+  // null = ela ainda não escolheu: aparecem os recursos que já têm algo para esta paciente
+  b.recursos=Array.isArray(d.recursos)?[...new Set(d.recursos.map(str).filter(k=>EXTRA.some(([x])=>x===k)))]:null;
   b.anamnese_paciente=obj(d.anamnese_paciente);b.anamnese_recebida=d.anamnese_recebida||null;
   b.nomes=arr(d.nomes).map(str).filter(Boolean);b.nao_nomes=arr(d.nao_nomes).map(str).filter(Boolean);
   const ca=obj(d.cartas);
@@ -214,6 +231,9 @@ function progress(d,k){
   if(k==="ia")return str(d.ia.resposta)?"resposta salva":"—";
   if(k==="notas"){const n=d.notas.itens.length;return n?n+" nota"+(n>1?"s":""):"nenhuma nota";}
   if(k==="supervisao"){const n=d.supervisao.itens.length;return n?n+(n>1?" supervisões":" supervisão"):"nenhuma";}
+  if(k==="modelo"){const n=d.modelo.itens.length;return n?n+(n>1?" exemplos":" exemplo"):"vazio";}
+  if(k==="exercicios"){const n=exLiberados().length;return n?n+(n>1?" liberados":" liberado"):"";}
+  if(k==="escalas"){const e=C.esc[C.pid],n=e&&e.rows?e.rows.length:0,ped=esPedidas().length;return n?n+(n>1?" respostas":" resposta"):ped?"pedida no app":"";}
   if(k==="tarefa"){const g=d.tarefa.degraus.filter(x=>str(x.texto)),f=g.filter(x=>x.feito).length;return g.length?g.length+" degrau"+(g.length>1?"s":"")+(f?" · "+f+" feito"+(f>1?"s":""):""):"vazia";}
   if(k==="ativacao")return C.ctx&&C.ctx.ativacao?C.ctx.ativacao.progress():"";
   if(k==="humor")return C.ctx&&C.ctx.humor?C.ctx.humor.progress():"";
@@ -253,7 +273,11 @@ const C={ctx:null,pid:null,sec:"anamnese",cache:{},load:{},dirty:{},saving:null,
   // preferências da tela, guardadas neste navegador: metas recolhidas e sugestões "das outras abas" escondidas
   metasCompact:pref("cx-metas-compactas"),metaAbertas:new Set(),nomesSel:new Set(),ntAbertas:new Map(),semSugestoes:pref("cx-sem-sugestoes"),ntConfirm:null,
   // cartas viradas e ordem embaralhada valem só nesta tela (não salvam)
-  cartasViradas:new Set(),cartasOrdem:{},cartasEdit:false,cartasFull:false};
+  cartasViradas:new Set(),cartasOrdem:{},cartasEdit:false,cartasFull:false,
+  // Escalas: respostas carregadas por paciente, a aplicação em andamento, a resposta aberta e a que pede confirmação para apagar
+  esc:{},escBusca:{},esAplicar:null,esVer:null,esDel:null,
+  // Exercícios: registros carregados por paciente e o exercício aberto
+  exRegs:{},exBusca:{},exVer:null};
 function pref(k){try{return localStorage.getItem(k)==="1";}catch(_){return false;}}
 function setPref(k,v){try{if(v)localStorage.setItem(k,"1");else localStorage.removeItem(k);}catch(_){}}
 const D=()=>C.cache[C.pid];
@@ -1992,7 +2016,7 @@ function humorHTML(){
   return '<p class="hint">Como ela se sentiu em cada dia: uma carinha de 1 (muito mal) a 5 (muito bem), as emoções e, se ela quiser, o que aconteceu. Compare os meses e veja os dias mais difíceis.</p>'+
     '<div class="cx-ativacao">'+(C.ctx&&C.ctx.humor?C.ctx.humor.html():"")+'</div>';
 }
-const RENDER={humor:humorHTML,supervisao:supervisaoHTML,ativacao:ativacaoHTML,cartas:cartasHTML,tarefa:tarefaHTML,notas:notasHTML,prontuario:prontuarioHTML,ia:iaHTML,anamnese:anamneseHTML,vida:vidaHTML,metas:metasHTML,valores:valoresHTML,distorcoes:distorcoesHTML,conceit:conceitHTML,plano:planoHTML,formulacao:formulacaoHTML};
+const RENDER={exercicios:exerciciosHTML,recursos:recursosHTML,modelo:modeloHTML,escalas:escalasHTML,humor:humorHTML,supervisao:supervisaoHTML,ativacao:ativacaoHTML,cartas:cartasHTML,tarefa:tarefaHTML,notas:notasHTML,prontuario:prontuarioHTML,ia:iaHTML,anamnese:anamneseHTML,vida:vidaHTML,metas:metasHTML,valores:valoresHTML,distorcoes:distorcoesHTML,conceit:conceitHTML,plano:planoHTML,formulacao:formulacaoHTML};
 
 function navHTML(list){
   const d=D(),pend=ntPorAba(d);
@@ -2001,7 +2025,181 @@ function navHTML(list){
 }
 function updateNav(){
   const n=document.getElementById("cx-nav"),s=document.getElementById("cx-side");
-  if(n)n.innerHTML=navHTML(MAIN);if(s)s.innerHTML=navHTML(EXTRA);
+  if(n)n.innerHTML=navHTML(MAIN);if(s)s.innerHTML=navHTML(recursosAtivos(D()));
+}
+/* Pasta de recursos: o que já tem algo para esta paciente (usado enquanto ela não escolheu a lista) */
+function temConteudo(d,k){
+  const cfg=(C.ctx&&C.ctx.patient&&C.ctx.patient.config)||{};
+  if(k==="ativacao")return arr(cfg.activities).length>0||arr(cfg.rewards).length>0;
+  if(k==="humor")return !!cfg.humor||!!(C.ctx&&C.ctx.humor&&C.ctx.humor.progress());
+  if(k==="escalas")return arr(cfg.escalas).length>0||!!(C.esc[C.pid]&&C.esc[C.pid].rows&&C.esc[C.pid].rows.length);
+  if(k==="modelo")return d.modelo.itens.length>0;
+  if(k==="exercicios")return exLiberados().length>0;
+  if(k==="tarefa")return !!str(d.tarefa.titulo)||d.tarefa.degraus.some(x=>str(x.texto));
+  if(k==="vida")return !!str(d.vida.historia)||FASES_VIDA.some(([f])=>d.vida[f].length);
+  if(k==="valores"){const sc=scoresOf(d.valores.atual);return d.valores.medicoes.length>0||DOMINIOS.some(([x])=>sc[x].imp!=null||sc[x].suc!=null);}
+  if(k==="distorcoes")return markedDistortions(d).length>0;
+  if(k==="cartas")return Object.keys(d.cartas.feitas).length>0||d.cartas.fase!=="f1"||!!cfg.cartas;
+  if(k==="ia")return !!str(d.ia.resposta);
+  return false;
+}
+const recursosAtivos=d=>d?EXTRA.filter(([k])=>d.recursos?d.recursos.includes(k):temConteudo(d,k)):[];
+function asideHTML(d){
+  const at=recursosAtivos(d);
+  return '<aside class="cx-side cx-noprint" aria-label="Recursos"><span class="eyebrow">Recursos</span><nav class="cx-side-nav" id="cx-side">'+navHTML(at)+'</nav>'+
+    '<button class="btn ghost cx-small cx-rec-btn" data-cx="sec" data-arg="recursos" aria-pressed="'+(C.sec==="recursos")+'">'+(at.length?"Escolher recursos":"+ Escolher recursos")+'</button>'+
+    '<p class="hint">'+(at.length?"Só os que você escolheu para esta paciente.":"Nenhum recurso escolhido para esta paciente ainda.")+'</p></aside>';
+}
+function recursosHTML(){
+  const d=D(),at=new Set(recursosAtivos(d).map(([k])=>k));
+  return '<p class="hint">A sua pasta de recursos. Marque os que fazem sentido para esta paciente: eles aparecem ao lado, e o resto fica guardado aqui. Tirar da lista não apaga nada do que já foi feito.</p>'+
+    '<ul class="cx-rec-lista">'+EXTRA.map(([k,l])=>{
+      const on=at.has(k),pg=progress(d,k);
+      return '<li class="cx-rec'+(on?" on":"")+'"><div class="cx-rec-txt"><b>'+esc(l)+'</b><span>'+esc(RECURSO_INFO[k]||"")+'</span>'+(pg&&!/^(vazi[oa]|nenhuma?|—)$/.test(pg)?'<small class="muted">'+esc(pg)+'</small>':'')+'</div>'+
+        '<span class="btns"><button class="btn'+(on?" ghost":"")+' cx-small" data-cx="rec-tog" data-arg="'+k+'" aria-pressed="'+on+'">'+(on?"Tirar da lista":"Usar com esta paciente")+'</button>'+
+        (on?'<button class="btn ghost cx-small" data-cx="sec" data-arg="'+k+'">Abrir</button>':'')+'</span></li>';
+    }).join("")+'</ul>';
+}
+
+/* ---------- Modelo cognitivo (psicoeducação, 1º nível): situação → pensamento automático → emoção → comportamento ----------
+   O diagrama é desenhado aqui (caixas em degrau e setas); o texto de cada caixa é o que ela preenche embaixo. */
+const MC_CAMPOS=[["situacao","Situação","Onde ela estava, o que aconteceu"],["pensamento","Pensamento automático (PA)","O que passou pela cabeça dela"],
+  ["emocao","Emoção","O que ela sentiu, e com que intensidade"],["comportamento","Comportamento e/ou resposta fisiológica","O que ela fez, e o que o corpo fez"]];
+// posição de cada caixa no desenho (unidades do viewBox 160 × 76)
+const MC_POS=[[2,3,38,21],[41,21,38,21],[82,39,36,18],[120,52,38,22]];
+function mcDiagrama(it,p){
+  const caixa=(c,i)=>{const [x,y,w,h]=MC_POS[i];
+    return '<div class="mc-caixa mc-'+c[0]+'" style="left:'+(x/1.6)+'%;top:'+(y/0.76)+'%;width:'+(w/1.6)+'%;height:'+(h/0.76)+'%"><span class="mc-rot">'+esc(c[1])+'</span>'+
+      '<span class="mc-txt" data-mc-view="'+p+'.'+c[0]+'">'+esc(str(it[c[0]]))+'</span></div>';};
+  // setas: em degrau entre as caixas; do comportamento, voltando para a emoção, o pensamento e (tracejada) a situação
+  const setas='<svg class="mc-setas" viewBox="0 0 160 76" preserveAspectRatio="none" aria-hidden="true"><defs><marker id="mc-ponta" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L8 4L0 8z" fill="currentColor"/></marker></defs>'+
+    '<path class="tr" d="M21 24 V31.5 H40.5"/><path d="M60 42 V49 H81.5"/><path d="M100 57 V63 H119.5"/>'+
+    '<path d="M124 52 C124 46 122 44 118.5 44"/><path d="M134 52 V31.5 H79.5"/><path class="tr" d="M146 52 V12 H40.5"/></svg>';
+  return '<div class="mc-diag" role="img" aria-label="Modelo cognitivo: '+esc(MC_CAMPOS.map(c=>c[1]+": "+(str(it[c[0]])||"vazio")).join("; "))+'">'+setas+MC_CAMPOS.map(caixa).join("")+'</div>'+
+    // no celular: uma caixa embaixo da outra
+    '<ol class="mc-pilha" aria-hidden="true">'+MC_CAMPOS.map(c=>'<li><span class="mc-rot">'+esc(c[1])+'</span><span class="mc-txt" data-mc-view="'+p+'.'+c[0]+'">'+esc(str(it[c[0]]))+'</span></li>').join("")+
+    '<li class="mc-volta">↺ O comportamento e a reação do corpo voltam a alimentar a emoção, o pensamento e a própria situação.</li></ol>';
+}
+function modeloHTML(){
+  const d=D(),its=d.modelo.itens.map((x,i)=>({x,i})).reverse();
+  if(C.printAll)return its.map(({x,i})=>'<div class="mc-print"><h3>'+esc(str(x.titulo)||"Modelo cognitivo")+(x.data?' <small>'+fmtDate(x.data)+'</small>':'')+'</h3>'+mcDiagrama(x,"modelo.itens."+i)+'</div>').join("")||'<p class="hint">Nenhum exemplo.</p>';
+  return '<p class="hint">Para explicar o modelo cognitivo com um exemplo dela: a situação dispara um pensamento automático, que traz a emoção, que leva ao comportamento e à reação do corpo, e isso volta a alimentar o ciclo. Preencha junto com ela; dá para imprimir e entregar.</p>'+
+    '<div class="btns cx-noprint"><button class="btn" data-cx="mc-novo">+ Novo exemplo</button></div>'+
+    its.map(({x,i})=>{const p="modelo.itens."+i;
+      return '<div class="panel cx-sessao mc" id="mc-'+esc(x.id)+'"><div class="cx-meta-head">'+inp(p+".titulo","text","Nome do exemplo (ex.: reunião no trabalho)",' maxlength="80" class="cx-grow" aria-label="Nome do exemplo"')+
+        inp(p+".data","date","",' aria-label="Data" style="width:auto"')+delBtn(p,"Apagar exemplo")+'</div>'+mcDiagrama(x,p)+
+        '<div class="mc-campos">'+MC_CAMPOS.map(([k,l,h])=>field(l,ta(p+"."+k,h,2))).join("")+'</div></div>';
+    }).join("")+(its.length?'':'<div class="panel"><p class="hint">Nenhum exemplo ainda.</p></div>');
+}
+
+/* ---------- Exercícios e materiais: liberar no app de cada paciente e ver o que ela registrou ---------- */
+const exLiberados=()=>arr(C.ctx&&C.ctx.patient&&C.ctx.patient.config.exercicios);
+async function exCarregar(pid){
+  if(C.exBusca[pid])return;C.exBusca[pid]=true;
+  let r;try{r=await C.ctx.sb.from("exercicio_registros").select("id,exercicio,dados,created_at").eq("patient_id",pid).order("created_at",{ascending:false});}catch(e){r={error:e};}
+  C.exBusca[pid]=false;const e=r.error;
+  C.exRegs[pid]=e?{status:(e.code==="42P01"||e.code==="PGRST205"||/exercicio_registros|schema cache|does not exist/.test(e.message||""))?"semTabela":"erro",rows:[]}:{status:"ok",rows:r.data||[]};
+  if(C.pid===pid&&C.sec==="exercicios")render();
+}
+function exerciciosHTML(){
+  const pid=C.pid,st=C.exRegs[pid];
+  if(!st){setTimeout(()=>exCarregar(pid),0);return '<p class="hint">Carregando…</p>';}
+  if(st.status==="semTabela")return '<div class="panel"><p class="hint">Falta preparar o banco de dados: rode o arquivo supabase/schema.sql no SQL Editor do Supabase e abra esta parte de novo.</p></div>';
+  const lib=exLiberados();
+  return '<p class="hint">Exercícios e leituras para o app dela. <b>Liberar no app</b> faz aparecer a aba "Exercícios" no app desta paciente; o que ela registrar aparece aqui, com data e hora. Tirar do app não apaga os registros.</p>'+
+    '<ul class="cx-rec-lista">'+Object.values(T.EXERCICIOS).map(E=>{
+      const on=lib.some(x=>x.id===E.id),rows=st.rows.filter(r=>r.exercicio===E.id),ab=C.exVer===E.id;
+      return '<li class="cx-rec'+(on?" on":"")+' ex-painel"><div class="cx-rec-txt"><b>'+esc(E.nome)+'</b><span>'+esc(E.resumo)+'</span>'+
+          '<small class="muted">'+(E.campos.length?(rows.length?(rows.length===1?"1 registro":rows.length+" registros")+" dela":"nenhum registro ainda"):"só leitura")+(on?" · liberado no app":"")+'</small></div>'+
+        '<span class="btns"><button class="btn'+(on?" ghost":"")+' cx-small" data-cx="ex-tog" data-arg="'+E.id+'" aria-pressed="'+on+'">'+(on?"Tirar do app":"Liberar no app")+'</button>'+
+          '<button class="btn ghost cx-small" data-cx="ex-ver" data-arg="'+E.id+'" aria-expanded="'+ab+'">'+(ab?"Fechar":rows.length?"Ver registros":"Ver conteúdo")+'</button></span>'+
+        (ab?'<div class="ex-abre">'+E.texto.map(t=>'<p>'+esc(t)+'</p>').join("")+
+          (rows.length?'<h4 class="fin-tit">Registros dela</h4>'+rows.map(r=>'<div class="ex-reg"><small class="muted">'+new Date(r.created_at).toLocaleString("pt-BR",{day:"2-digit",month:"2-digit",year:"2-digit",hour:"2-digit",minute:"2-digit"})+'</small>'+
+            E.campos.filter(c=>r.dados&&r.dados[c.k]!=null&&r.dados[c.k]!=="").map(c=>'<p><b>'+esc(c.rot)+':</b> <span data-pv>'+esc(T.valorCampo(c,r.dados[c.k]))+'</span></p>').join("")+'</div>').join(""):'')+'</div>':'')+'</li>';
+    }).join("")+'</ul>';
+}
+
+/* ---------- Escalas: pedir no app, aplicar na sessão, ver a pontuação e a evolução ---------- */
+const esPedidas=()=>arr(C.ctx&&C.ctx.patient&&C.ctx.patient.config.escalas);
+// recarrega sem piscar: enquanto busca de novo, mostra o que já tinha
+async function esCarregar(pid){
+  if(C.escBusca[pid])return C.escBusca[pid];
+  const old=C.esc[pid];if(!old||old.status!=="ok")C.esc[pid]={status:"carregando",rows:[]};
+  const sb=C.ctx.sb;
+  return C.escBusca[pid]=(async()=>{
+  let r;try{r=await sb.from("escala_respostas").select("id,escala,dia,respostas,origem").eq("patient_id",pid).order("dia");}catch(e){r={error:e};}
+  delete C.escBusca[pid];
+  const e=r.error;
+  if(e&&old&&old.status==="ok")return; // falhou ao atualizar: fica o que já estava na tela
+  C.esc[pid]=e?{status:(e.code==="42P01"||e.code==="PGRST205"||/escala_respostas|schema cache|does not exist/.test(e.message||""))?"semTabela":"erro",rows:[]}:{status:"ok",rows:(r.data||[]).map(x=>({...x,pont:T.pontuarEscala(x.escala,x.respostas)})).filter(x=>x.pont)};
+  if(C.pid===pid){updateNav();if(C.sec==="escalas"||C.sec==="recursos")render();}
+  })();
+}
+/* evolução: um gráfico pequeno por subescala (cada uma tem os próprios pontos de corte, que ficam como faixas ao fundo,
+   do mais claro, normal, ao mais escuro, extremamente severo). Mesma escala de 0 ao máximo nos três. */
+function esGrafico(E,rows){
+  if(rows.length<2)return "";
+  const W=240,H=160,L=26,Rr=14,Tp=10,B=24,iw=W-L-Rr,ih=H-Tp-B,x=i=>L+i*iw/(rows.length-1),y=v=>Tp+ih-(Math.min(v,E.max)/E.max)*ih;
+  const marcas=[...new Set([0,Math.round(E.max/3),Math.round(E.max*2/3),E.max])];
+  const marcaX=rows.map((r,i)=>rows.length<=6||i===0||i===rows.length-1||i%Math.ceil(rows.length/4)===0);
+  return '<div class="es-multi'+(E.sub.length===1?" um":"")+'">'+E.sub.map(([k,nome,,cortes],j)=>{
+    const lim=[-1,...cortes,E.max];let g='';
+    for(let f=0;f<lim.length-1;f++){const y0=y(Math.min(lim[f+1],E.max)),y1=y(Math.max(lim[f]+1,0));g+='<rect x="'+L+'" y="'+y0+'" width="'+iw+'" height="'+Math.max(0,y1-y0)+'" class="es-faixa f'+f+'"><title>'+esc(E.faixas[f])+': '+(lim[f]+1)+(f===lim.length-2?" ou mais":" a "+lim[f+1])+'</title></rect>';}
+    marcas.forEach(v=>{g+='<text x="'+(L-5)+'" y="'+(y(v)+4)+'" class="es-eixo" text-anchor="end">'+v+'</text>';});
+    rows.forEach((r,i)=>{if(marcaX[i])g+='<text x="'+x(i)+'" y="'+(H-7)+'" class="es-eixo" text-anchor="'+(i===0?"start":i===rows.length-1?"end":"middle")+'">'+fmtShort(r.dia).slice(0,5)+'</text>';});
+    g+='<path class="es-linha" d="'+rows.map((r,i)=>(i?"L":"M")+x(i)+" "+y(r.pont[j].escore)).join(" ")+'"/>';
+    rows.forEach((r,i)=>{const s=r.pont[j];g+='<circle cx="'+x(i)+'" cy="'+y(s.escore)+'" r="4.5" class="es-pt"><title>'+esc(nome+": "+s.escore+" ("+s.faixa.toLowerCase()+") · "+fmtDate(r.dia))+'</title></circle>';});
+    const u=rows[rows.length-1].pont[j];
+    return '<figure class="es-fig"><figcaption><b>'+esc(E.sub.length===1?E.nome:nome)+'</b> <span>'+u.escore+' · '+esc(u.faixa)+'</span></figcaption>'+
+      '<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="'+esc(nome)+': '+rows.map(r=>fmtShort(r.dia)+" "+r.pont[j].escore).join(", ")+'">'+g+'</svg></figure>';
+  }).join("")+'</div><p class="hint es-leg">Faixas ao fundo, da mais clara à mais escura: '+E.faixas.map(f=>f.toLowerCase()).join(", ")+'.</p>';
+}
+function escalasHTML(){
+  const pid=C.pid,st=C.esc[pid];
+  if(!st){setTimeout(()=>esCarregar(pid),0);return '<p class="hint">Carregando as respostas…</p>';}
+  if(st.status==="carregando")return '<p class="hint">Carregando as respostas…</p>';
+  if(st.status==="semTabela")return '<div class="panel"><p class="hint">Falta preparar o banco de dados: rode o arquivo supabase/schema.sql no SQL Editor do Supabase e abra esta parte de novo.</p></div>';
+  if(st.status==="erro")return '<div class="panel"><p>Não consegui carregar as respostas. Confira a internet.</p><div class="btns"><button class="btn" data-cx="es-recarregar">Tentar de novo</button></div></div>';
+  const ped=esPedidas(),emUso=E=>ped.some(x=>x.id===E.id)||st.rows.some(r=>r.escala===E.id)||(C.esAplicar&&C.esAplicar.id===E.id);
+  const todas=Object.values(T.ESCALAS),usadas=todas.filter(emUso),outras=todas.filter(E=>!emUso(E));
+  return '<p class="hint">Questionários padronizados. <b>Pedir no app</b>: aparece um aviso "Questionário" no app dela, que some depois que ela responde. <b>Aplicar agora</b>: você marca as respostas aqui, na sessão. A pontuação sai sozinha. O app não mostra a pontuação para ela.</p>'+
+    usadas.map(E=>{
+      const p=ped.find(x=>x.id===E.id),rows=st.rows.filter(r=>r.escala===E.id),ult=rows[rows.length-1];
+      const risco=rows.filter(r=>T.alertaEscala(E.id,r.respostas)),riscoUlt=ult&&T.alertaEscala(E.id,ult.respostas);
+      const respondida=p&&ult&&ult.dia>=p.desde;
+      const aplicando=C.esAplicar&&C.esAplicar.id===E.id;
+      return '<div class="panel es"><div class="cx-meta-head"><b class="cx-grow">'+esc(E.titulo)+'</b></div>'+
+        (riscoUlt?'<div class="es-alerta" role="alert"><b>Atenção</b> '+esc(E.alerta.texto)+' <span class="muted">(resposta de '+fmtDate(ult.dia)+')</span></div>':
+          risco.length?'<p class="hint es-alerta-ant">A pergunta '+E.alerta.item+' já foi respondida acima de zero em '+risco.map(r=>fmtDate(r.dia)).join(", ")+'.</p>':'')+
+        '<p class="hint es-status">'+(p?(respondida?'Pedida em '+fmtDate(p.desde)+'. Respondida em '+fmtDate(ult.dia)+'.':'Pedida no app em '+fmtDate(p.desde)+'. Esperando a resposta dela.'):'Não está pedida no app.')+'</p>'+
+        '<div class="btns cx-noprint">'+(p?(respondida?'<button class="btn cx-small" data-cx="es-pedir" data-arg="'+E.id+'">Pedir de novo</button>':'')+'<button class="btn ghost cx-small" data-cx="es-tirar" data-arg="'+E.id+'">Tirar do app</button>'
+            :'<button class="btn cx-small" data-cx="es-pedir" data-arg="'+E.id+'">Pedir no app</button>')+
+          (aplicando?'':'<button class="btn ghost cx-small" data-cx="es-aplicar" data-arg="'+E.id+'">Aplicar agora</button>')+'</div>'+
+        (aplicando?esAplicarHTML(E):'')+
+        (rows.length?esGrafico(E,rows)+esTabelaHTML(E,rows):'<p class="hint">Nenhuma resposta ainda.</p>')+
+        '<p class="hint es-fonte">'+esc(E.fonte)+' Use junto da entrevista e da observação clínica, nunca sozinha para diagnóstico.</p></div>';
+    }).join("")+
+    (outras.length?'<div class="panel es-outras"><h4 class="fin-tit">'+(usadas.length?"Outras escalas":"Escalas disponíveis")+'</h4><ul>'+outras.map(E=>
+      '<li><span><b>'+esc(E.nome)+'</b> <span class="muted">'+esc(E.titulo.replace(/\s*\([^)]*\)\s*$/,""))+' · '+E.itens.length+' perguntas</span></span><span class="btns">'+
+        '<button class="btn cx-small" data-cx="es-pedir" data-arg="'+E.id+'">Pedir no app</button><button class="btn ghost cx-small" data-cx="es-aplicar" data-arg="'+E.id+'">Aplicar agora</button></span></li>').join("")+'</ul></div>':'');
+}
+function esAplicarHTML(E){
+  const r=C.esAplicar.r,falta=r.filter(x=>x==null).length;
+  return '<div class="es-aplicar"><p class="hint">'+esc(E.instrucao)+'</p><ol class="es-legenda-op">'+E.opcoes.map(([v,l])=>'<li><b>'+v+'</b> '+esc(l)+'</li>').join("")+'</ol>'+
+    '<ol class="es-itens">'+E.itens.map((t,i)=>'<li><span>'+esc(t)+'</span><span class="es-ops" role="radiogroup" aria-label="Frase '+(i+1)+'">'+E.opcoes.map(([v,l])=>
+      '<button type="button" role="radio" class="es-op" data-cx="es-op" data-arg="'+i+':'+v+'" aria-checked="'+(r[i]===v)+'" title="'+esc(l)+'">'+v+'</button>').join("")+'</span></li>').join("")+'</ol>'+
+    '<div class="btns"><button class="btn" data-cx="es-salvar"'+(falta?" disabled":"")+'>'+(falta?"Faltam "+falta:"Salvar as respostas")+'</button><button class="btn ghost" data-cx="es-cancelar">Cancelar</button></div></div>';
+}
+function esTabelaHTML(E,rows){
+  return '<table class="es-tab"><thead><tr><th>Data</th>'+E.sub.map(s=>'<th>'+esc(s[1])+'</th>').join("")+'<th class="cx-noprint" aria-label="Ações"></th></tr></thead><tbody>'+
+    rows.slice().reverse().map(r=>{
+      const ver=C.esVer===r.id,del=C.esDel===r.id;
+      return '<tr'+(T.alertaEscala(E.id,r.respostas)?' class="es-risco"':'')+'><td>'+fmtDate(r.dia)+'<small class="muted"> · '+(r.origem==="sessao"?"na sessão":"no app")+'</small>'+(T.alertaEscala(E.id,r.respostas)?' <span class="es-tag-risco">pergunta '+E.alerta.item+'</span>':'')+'</td>'+
+        r.pont.map(s=>'<td class="es-n'+s.nivel+'"><b>'+s.escore+'</b> <span>'+esc(s.faixa)+'</span></td>').join("")+
+        '<td class="cx-noprint es-acoes"><button class="linkish" data-cx="es-ver" data-arg="'+esc(r.id)+'" aria-expanded="'+ver+'">'+(ver?"Fechar":"Respostas")+'</button>'+
+          '<button class="'+(del?"btn warn cx-small":"linkish")+'" data-cx="es-apagar" data-arg="'+esc(r.id)+'">'+(del?"Apagar?":"Apagar")+'</button></td></tr>'+
+        (ver?'<tr class="es-det"><td colspan="'+(E.sub.length+2)+'"><ol>'+E.itens.map((t,i)=>'<li>'+esc(t)+': <b>'+r.respostas[i]+'</b> <span class="muted">('+esc((E.opcoes.find(o=>o[0]===r.respostas[i])||[0,""])[1].toLowerCase())+')</span></li>').join("")+'</ol></td></tr>':'');
+    }).join("")+'</tbody></table>';
 }
 
 function grow(t){if(t.tagName!=="TEXTAREA")return;t.style.height="auto";if(t.scrollHeight)t.style.height=(t.scrollHeight+2)+"px";}
@@ -2035,9 +2233,8 @@ function render(){
         // uma parte só: o título já está no cabeçalho
         (C.printAll.length>1?'<h2 class="cx-section-title">'+l+'</h2>':'')+(k==="ia"?iaPrintHTML():k==="prontuario"?prPrintHTML():RENDER[k]())+'</section>').join("")
       :'<div class="cx-body"><section class="cx-section">'+
-        (EXTRA.some(([k])=>k===C.sec)?'<h2 class="cx-res-title">'+(EXTRA.find(([k])=>k===C.sec)[1])+'</h2>':'')+RENDER[C.sec]()+'</section>'+
-        '<aside class="cx-side cx-noprint" aria-label="Recursos"><span class="eyebrow">Recursos</span><nav class="cx-side-nav" id="cx-side">'+navHTML(EXTRA)+'</nav>'+
-        '<p class="hint">Use quando fizerem sentido para o caso.</p></aside></div>');
+        (C.sec==="recursos"?'<h2 class="cx-res-title">Escolher recursos</h2>':EXTRA.some(([k])=>k===C.sec)?'<h2 class="cx-res-title">'+(EXTRA.find(([k])=>k===C.sec)[1])+'</h2>':'')+RENDER[C.sec]()+'</section>'+
+        asideHTML(D())+'</div>');
   root.querySelectorAll("textarea").forEach(grow);
   if(C.dict&&(C.dict.pid!==C.pid||(C.sec!=="prontuario"&&C.sec!=="notas")||C.printAll))dictStop();
   // no celular a navegação rola de lado: mantém a parte aberta à vista
@@ -2056,8 +2253,8 @@ function render(){
 /* ---------- imprimir / PDF: ela escolhe as partes (uma só, várias ou tudo) ---------- */
 // partes que dá para imprimir, na ordem do PDF (o prontuário, que tem o próprio formato, vai por último)
 function printables(){
-  const d=D(),fora=new Set(["ativacao","humor","tarefa","cartas","notas","supervisao","prontuario"]);
-  return [...SECTIONS.filter(([k])=>!fora.has(k)&&(k!=="ia"||str(d.ia.resposta))),["prontuario","Prontuário"]];
+  const d=D(),fora=new Set(["ativacao","humor","escalas","exercicios","tarefa","cartas","notas","supervisao","prontuario"]);
+  return [...SECTIONS.filter(([k])=>!fora.has(k)&&(k!=="ia"||str(d.ia.resposta))&&(k!=="modelo"||d.modelo.itens.length)),["prontuario","Prontuário"]];
 }
 const printAllKeys=()=>printables().map(([k])=>k).filter(k=>k!=="prontuario");
 function printTitle(){
@@ -2155,6 +2352,7 @@ document.addEventListener("input",e=>{
   setPath(D(),t.dataset.cp,t.value);if(t.dataset.cp==="ia.resposta")D().ia.data=T.todayKey();grow(t);schedule();updateNav();
   const mm=/^metas\.(\d+)\.(meta|dificuldade)$/.exec(t.dataset.cp);if(mm)plSincMeta(D(),D().metas[+mm[1]]);
   if(t.dataset.cp.startsWith("tarefa."))tgRedraw();
+  if(t.dataset.cp.startsWith("modelo.itens."))document.querySelectorAll('[data-mc-view="'+t.dataset.cp+'"]').forEach(el=>{el.textContent=t.value;});
 });
 /* arrastar para mudar a ordem: segura o pegador e arrasta (mouse ou dedo); no teclado, setas para cima e para baixo */
 const ARR={g:null};
@@ -2254,6 +2452,43 @@ document.addEventListener("click",async e=>{
     C.confirmDel=null;list.splice(i,1);
     if(parts[parts.length-1]==="tecnicas"){parts.pop();plSincFeito(getPath(d,parts.join(".")));}
     schedule();render();return;
+  }
+  if(act!=="es-apagar")C.esDel=null;
+  if(act==="rec-tog"){
+    const at=recursosAtivos(d).map(([k])=>k),on=at.includes(arg);
+    d.recursos=EXTRA.map(([k])=>k).filter(k=>k===arg?!on:at.includes(k));schedule();render();
+    T.toast(on?"Tirado da lista desta paciente. Nada do que foi feito se perde.":"Pronto: aparece nos Recursos desta paciente.");return;
+  }
+  if(act==="ex-tog"){
+    const lista=exLiberados(),on=lista.some(x=>x.id===arg),nova=on?lista.filter(x=>x.id!==arg):[...lista,{id:arg,desde:T.todayKey()}];
+    const ok=await C.ctx.setExercicios(nova);
+    if(ok){T.toast(on?"Tirado do app dela. Os registros continuam aqui.":"Liberado. Aparece em \"Exercícios\" no app dela.");updateNav();render();}
+    return;
+  }
+  if(act==="ex-ver"){C.exVer=C.exVer===arg?null:arg;render();return;}
+  if(act==="mc-novo"){d.modelo.itens.push({id:uid("mc"),data:T.todayKey(),titulo:"",situacao:"",pensamento:"",emocao:"",comportamento:""});schedule();render();focusLast('[data-cp^="modelo.itens."][data-cp$=".titulo"]');return;}
+  if(act==="es-recarregar"){delete C.esc[C.pid];render();return;}
+  if(act==="es-pedir"||act==="es-tirar"){
+    const lista=esPedidas().filter(x=>x.id!==arg),nova=act==="es-pedir"?[...lista,{id:arg,desde:T.todayKey()}]:lista;
+    const ok=await C.ctx.setEscalas(nova);
+    if(ok){T.toast(act==="es-tirar"?"Tirado do app dela.":"Pedido. Aparece no app dela como \"Questionário\" na próxima vez que ela abrir.");updateNav();render();}
+    return;
+  }
+  if(act==="es-aplicar"){const E=T.ESCALAS[arg];if(!E)return;C.esAplicar={id:arg,r:Array(E.itens.length).fill(null)};render();return;}
+  if(act==="es-cancelar"){C.esAplicar=null;render();return;}
+  if(act==="es-op"&&C.esAplicar){const [i,v]=arg.split(":").map(Number);C.esAplicar.r[i]=v;render();return;}
+  if(act==="es-salvar"&&C.esAplicar){
+    const {id}=C.esAplicar,r=T.respostasValidas(id,C.esAplicar.r);if(!r)return;
+    let er;try{({error:er}=await C.ctx.sb.from("escala_respostas").upsert({patient_id:C.pid,escala:id,dia:T.todayKey(),respostas:r,origem:"sessao"},{onConflict:"patient_id,escala,dia"}));}catch(x){er=x;}
+    if(er){T.toast("Não consegui salvar. Confira a internet e tente de novo.");return;}
+    C.esAplicar=null;T.toast("Respostas salvas.");await esCarregar(C.pid);render();return;
+  }
+  if(act==="es-ver"){C.esVer=C.esVer===arg?null:arg;render();return;}
+  if(act==="es-apagar"){
+    if(C.esDel!==arg){C.esDel=arg;render();return;}
+    C.esDel=null;let er;try{({error:er}=await C.ctx.sb.from("escala_respostas").delete().eq("id",arg));}catch(x){er=x;}
+    if(er){T.toast("Não consegui apagar. Confira a internet.");return;}
+    T.toast("Resposta apagada.");await esCarregar(C.pid);render();return;
   }
   if(act==="add-ev"){d.vida[arg].push({id:uid("e"),tipo:"positivo",idade:"",evento:"",impacto:""});schedule();render();focusLast('[data-cp^="vida.'+arg+'."][data-cp$=".evento"]');return;}
   if(act==="add-meta"){const m={id:uid("m"),dificuldade:"",meta:"",submetas:"",manutencao:"",obstaculos:""};d.metas.push(m);C.metaAbertas.add(m.id);schedule();render();focusLast('[data-cp$=".dificuldade"]');return;}
@@ -2619,16 +2854,19 @@ window.TrilhaCase={
   // ctx: {sb, patient, addActivities(nomes) -> quantas entraram, ou -1 se deu erro, setCartas(cartas|null) -> salvou?}
   mount(ctx){
     if(C.pid&&C.pid!==ctx.patient.id){dictStop();C.dictAsk=null;C.imp=null;C.confirmDel=null;C.cmpIdx=0;C.iaDraft=null;C.iaHyp=false;C.iaConfirm=false;C.prConfirm=null;
-      C.cartasViradas.clear();C.cartasOrdem={};C.cartasEdit=false;C.cartasFull=false;C.cartasAppSel=null;flush();}
+      C.cartasViradas.clear();C.cartasOrdem={};C.cartasEdit=false;C.cartasFull=false;C.cartasAppSel=null;C.esAplicar=null;C.esVer=null;C.esDel=null;C.exVer=null;flush();}
     C.ctx=ctx;C.pid=ctx.patient.id;
     render();
     // busca de novo sempre que abre (pode ter sido editada em outro aparelho), sem atropelar o que está sendo digitado
     if(!C.dirty[C.pid]&&!C.saving)ensureLoaded(C.pid);
+    // as respostas das escalas também (podem ter chegado pelo app)
+    esCarregar(C.pid);
+    delete C.exRegs[C.pid]; // registros novos podem ter chegado pelo app
   },
   flush,
   pending(){return Object.keys(C.dirty).length>0||!!C.saving;},
   section(){return C.sec;},
-  setSection(k){if(SECTIONS.some(([x])=>x===k))C.sec=k;},
+  setSection(k){if(SECTIONS.some(([x])=>x===k)||k==="recursos")C.sec=k;},
   _test:{normalize,vlq,scoresOf,linked,age,redact,identifiers,iaData,tgWrap,tgDraw,ntParse,ntPartes,ntSessoes,ntGrupoArquivo,ntPend,NT_PROMPT,PR_PROMPT}
 };
 })();

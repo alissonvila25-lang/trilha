@@ -3,12 +3,24 @@
 "use strict";
 const T=window.Trilha,CFG=window.TRILHA_CONFIG;
 const K_TOKEN="trilha.token",K_CACHE="trilha.cache",K_PENDING="trilha.pending",K_PENDING_CEL="trilha.pendingCelebrated",K_CARTAS="trilha.cartas",K_PENDING_HUMOR="trilha.pendingHumor";
+// humor "só para mim": o texto fica só neste celular; questionário: rascunho e respostas que faltam enviar
+const K_HUMOR_PRIV="trilha.humorPrivado",K_ESC_RASCUNHO="trilha.escRascunho",K_PENDING_ESC="trilha.pendingEscalas",K_PENDING_EX="trilha.pendingExercicios";
 
 const S={
   token:null,name:"",config:T.normConfig(T.EMPTY_CONFIG),days:{},realidade:{},offset:0,celebrated:{},
   loaded:false,tab:"hoje",viewDate:T.todayKey(),pending:{},online:true,
-  humor:{},pendingHumor:{},hmDia:T.todayKey(),hmDraft:null // Diário do humor: registros por dia, o que falta enviar e o que ela está escolhendo
+  humor:{},pendingHumor:{},hmDia:T.todayKey(),hmDraft:null, // Diário do humor: registros por dia, o que falta enviar e o que ela está escolhendo
+  escalas:{},pendingEsc:{},escPasso:{},escObrigada:false,escApoio:false,
+  exercicios:{},pendingEx:[],exAberto:null,exDraft:{} // Exercícios: os registros dela, o que falta enviar, o exercício aberto e o que ela está preenchendo // Questionário: último dia respondido de cada escala, o que falta enviar, em que pergunta ela está
 };
+const privGet=k=>(lsGet(K_HUMOR_PRIV,{})||{})[k]||"";
+function privSet(k,t){const o=lsGet(K_HUMOR_PRIV,{})||{};if(t)o[k]=t;else delete o[k];lsSet(K_HUMOR_PRIV,o);}
+/* Questionário: o que a psicóloga pediu e ela ainda não respondeu (resposta do dia do pedido em diante vale) */
+function escPendentes(){
+  return (S.config.escalas||[]).filter(e=>{const ult=S.pendingEsc[e.id]?T.todayKey():S.escalas[e.id];return !ult||ult<e.desde;});
+}
+const escRascunho=id=>{const o=lsGet(K_ESC_RASCUNHO,{})||{},r=o[id];const n=T.ESCALAS[id].itens.length;return Array.isArray(r)&&r.length===n?r:Array(n).fill(null);};
+function escSalvaRascunho(id,r){const o=lsGet(K_ESC_RASCUNHO,{})||{};if(r)o[id]=r;else delete o[id];lsSet(K_ESC_RASCUNHO,o);}
 const normHumores=o=>{const out={};for(const k in (o||{})){const h=T.normHumor(o[k]);if(h)out[k]=h;}return out;};
 // o que ainda não foi enviado vale mais que o servidor (null = ela apagou o registro do dia)
 function comPendentesHumor(base){const out={...base};for(const k in S.pendingHumor){if(S.pendingHumor[k])out[k]=S.pendingHumor[k];else delete out[k];}return out;}
@@ -16,7 +28,7 @@ function comPendentesHumor(base){const out={...base};for(const k in S.pendingHum
 /* ---------- armazenamento local ---------- */
 function lsGet(k,fb){try{const v=localStorage.getItem(k);return v==null?fb:JSON.parse(v);}catch(e){return fb;}}
 function lsSet(k,v){try{localStorage.setItem(k,JSON.stringify(v));}catch(e){}}
-function cacheState(){lsSet(K_CACHE,{token:S.token,name:S.name,config:S.config,days:S.days,realidade:S.realidade,humor:S.humor,offset:S.offset,celebrated:S.celebrated});}
+function cacheState(){lsSet(K_CACHE,{token:S.token,name:S.name,config:S.config,days:S.days,realidade:S.realidade,humor:S.humor,escalas:S.escalas,exercicios:S.exercicios,offset:S.offset,celebrated:S.celebrated});}
 
 /* ---------- Supabase (REST/RPC) ---------- */
 async function rpc(fn,args){
@@ -44,6 +56,8 @@ async function load(){
   S.days=Object.assign({},st.days||{},pendingDays());
   S.realidade=Object.assign({},st.realidade||{},pendingRealidade());
   S.humor=comPendentesHumor(normHumores(st.humor));
+  S.escalas=st.escalas&&typeof st.escalas==="object"?st.escalas:{};
+  S.exercicios=st.exercicios&&typeof st.exercicios==="object"?st.exercicios:{};
   S.loaded=true;cacheState();
   trySaveCelebrated();
   return true;
@@ -69,10 +83,23 @@ async function flush(){
       if(S.pendingHumor[k]===h)delete S.pendingHumor[k];
       lsSet(K_PENDING_HUMOR,S.pendingHumor);
     }
+    for(const id of Object.keys(S.pendingEsc)){
+      const r=S.pendingEsc[id];
+      try{const ok=await rpc("patient_responder_escala",{p_token:S.token,p_escala:id,p_respostas:r});if(ok===false)throw new Error("token");S.escalas={...S.escalas,[id]:T.todayKey()};}
+      catch(e){if(!/^HTTP 4/.test(e.message)||/^HTTP 404/.test(e.message))throw e;} // recusado (a psicóloga tirou o pedido): não adianta tentar de novo; 404 = função ainda não existe no banco, guarda e tenta depois
+      if(S.pendingEsc[id]===r)delete S.pendingEsc[id];
+      lsSet(K_PENDING_ESC,S.pendingEsc);cacheState();
+    }
+    while(S.pendingEx.length){
+      const x=S.pendingEx[0];
+      try{const ok=await rpc("patient_registrar_exercicio",{p_token:S.token,p_exercicio:x.id,p_dados:x.dados});if(ok===false)throw new Error("token");}
+      catch(e){if(!/^HTTP 4/.test(e.message)||/^HTTP 404/.test(e.message))throw e;} // liberação retirada: descarta; 404 = função ainda não existe, tenta depois
+      S.pendingEx.shift();lsSet(K_PENDING_EX,S.pendingEx);
+    }
     S.online=true;
   }catch(e){S.online=false;}
   flushing=false;renderSync();
-  if((Object.keys(S.pending).length||Object.keys(S.pendingHumor).length)&&S.online)flush(); // marcou mais algo durante o envio
+  if((Object.keys(S.pending).length||Object.keys(S.pendingHumor).length||Object.keys(S.pendingEsc).length||S.pendingEx.length)&&S.online)flush(); // marcou mais algo durante o envio
 }
 
 /* ---------- notificações ---------- */
@@ -195,16 +222,18 @@ function renderInstall(){
 /* ---------- telas ---------- */
 const CHECK='<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3.2 3L13 4.5" fill="none" stroke="var(--accent-ink)" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 function renderSync(){
-  const n=Object.keys(S.pending).length+Object.keys(S.pendingHumor).length;
+  const n=Object.keys(S.pending).length+Object.keys(S.pendingHumor).length+Object.keys(S.pendingEsc).length+S.pendingEx.length;
   document.getElementById("sync").textContent=n?(S.online?"Salvando…":"Sem internet. Suas marcações ficam guardadas e são enviadas quando a conexão voltar."):"";
 }
 /* ---------- Diário do humor (a psicóloga libera no painel): como ela se sentiu no dia ---------- */
 function hmAtual(){
   const k=S.hmDia;
-  if(!S.hmDraft||S.hmDraft.dia!==k){const x=S.humor[k];S.hmDraft={dia:k,n:x?x.n:null,e:x?[...x.e]:[],t:x?x.t:""};}
+  if(!S.hmDraft||S.hmDraft.dia!==k){const x=S.humor[k];S.hmDraft={dia:k,n:x?x.n:null,e:x?[...x.e]:[],t:x?(x.p?privGet(k):x.t):"",priv:!!(x&&x.p)};}
   return S.hmDraft;
 }
-const hmIgual=(a,b)=>!!a&&!!b&&a.n===b.n&&a.t===b.t&&a.e.length===b.e.length&&a.e.every(x=>b.e.includes(x));
+// o texto do registro salvo: o que está no banco ou, se ela guardou só para ela, o que está neste celular
+const hmTexto=(k,x)=>x?(x.p?privGet(k):x.t):"";
+const hmIgual=(a,b)=>!!a&&!!b&&a.n===b.n&&a.t===hmTexto(a.dia,b)&&!!a.priv===!!(b.p)&&a.e.length===b.e.length&&a.e.every(x=>b.e.includes(x));
 function humorHTML(){
   const k=S.hmDia,t=T.todayKey(),f=hmAtual(),salvo=S.humor[k],ok=hmIgual(f,salvo);
   let tira="";for(let i=13;i>=0;i--){const d=T.shiftKey(t,-i),x=S.humor[d];
@@ -218,12 +247,17 @@ function humorHTML(){
       '<span class="eyebrow">Emoções (pode escolher mais de uma)</span><div class="hm-emocoes">'+T.EMOCOES.map(e=>
         '<button type="button" class="hm-chip opc" data-hm-e="'+T.esc(e)+'" aria-pressed="'+f.e.includes(e)+'">'+T.esc(e)+'</button>').join("")+'</div>'+
       '<label class="hm-t">O que aconteceu? (opcional)<textarea id="hm-t" rows="3" maxlength="600" placeholder="Uma situação, um pensamento, algo que ajudou…">'+T.esc(f.t)+'</textarea></label>'+
+      '<label class="hm-priv"><input type="checkbox" id="hm-priv"'+(f.priv?'':' checked')+'> Minha psicóloga pode ler o que escrevi</label>'+
+      (f.priv?'<p class="hint hm-priv-aviso">O que você escrever fica só neste celular. Ela vê a carinha e as emoções, e sabe que você escreveu algo só para você.</p>':'')+
       '<div class="btns"><button class="btn" data-hm-salvar'+(f.n&&!ok?"":" disabled")+'>'+(ok?"Salvo ✓":"Salvar")+'</button>'+
         (salvo?'<button class="btn ghost" data-hm-apagar>Apagar o registro do dia</button>':'')+'</div></div>'+
     '<div style="display:flex;flex-direction:column;gap:6px;margin-top:6px"><span class="eyebrow">Últimos 14 dias</span><div class="hm-tira">'+tira+'</div></div>';
 }
 function hmGuardar(h){
   const k=S.hmDia;
+  // só para mim: o texto fica aqui (e não vai para o banco); sem texto, não há o que esconder
+  if(h&&h.priv&&h.t){privSet(k,h.t);h={n:h.n,e:h.e,t:"",p:true};}
+  else{privSet(k,"");if(h)h={n:h.n,e:h.e,t:h.t};}
   if(h)S.humor={...S.humor,[k]:h};else{const {[k]:_x,...resto}=S.humor;S.humor=resto;}
   S.pendingHumor={...S.pendingHumor,[k]:h};lsSet(K_PENDING_HUMOR,S.pendingHumor);cacheState();
   S.hmDraft=null;render();flush();
@@ -259,11 +293,77 @@ function fcIr(dir){
   FC.i[f.id]=i;FC.virada=false;fcSave();render();
   const b=document.querySelector('[data-fc-ir="'+dir+'"]');(b&&!b.disabled?b:document.querySelector(".fc-card")).focus();
 }
+/* ---------- Questionário (a psicóloga pede no painel): uma pergunta por vez, as quatro respostas da escala ---------- */
+function escalasHTML(){
+  if(S.escObrigada)return '<div class="panel esc-fim"><h3>Obrigada!</h3><p>Suas respostas foram enviadas para a sua psicóloga.</p>'+
+    (S.escApoio?'<div class="esc-apoio"><p><b>Se você está pensando em se machucar, você não precisa passar por isso sem apoio.</b> Fale com a sua psicóloga. Em uma crise, ligue <a href="tel:188">188</a> (CVV, 24 horas, gratuito) ou procure o pronto-socorro mais próximo.</p></div>':'')+
+    '<div class="btns"><button class="btn" data-esc-ok>Fechar</button></div></div>';
+  const e=escPendentes()[0];if(!e)return '<p class="muted" style="text-align:center">Nenhum questionário para responder agora.</p>';
+  const E=T.ESCALAS[e.id],r=escRascunho(e.id),n=E.itens.length;
+  let i=S.escPasso[e.id];if(i==null){i=r.findIndex(x=>x==null);if(i<0)i=n;}
+  S.escPasso[e.id]=i;
+  const feitas=r.filter(x=>x!=null).length,barra='<div class="esc-barra" role="progressbar" aria-valuemin="0" aria-valuemax="'+n+'" aria-valuenow="'+feitas+'"><i style="width:'+Math.round(feitas*100/n)+'%"></i></div>';
+  if(i>=n){
+    return '<div class="panel esc"><span class="eyebrow">'+T.esc(E.nome)+'</span>'+barra+'<h3>Pronto, você respondeu todas as '+n+' frases.</h3>'+
+      '<p class="hint">Se quiser, volte e confira. Quando estiver tudo certo, envie.</p>'+
+      '<div class="btns"><button class="btn" data-esc-enviar>Enviar respostas</button><button class="btn ghost" data-esc-ir="-1">Voltar</button></div></div>';
+  }
+  return '<div class="panel esc"><span class="eyebrow">'+T.esc(E.nome)+' · '+(i+1)+' de '+n+'</span>'+barra+
+    (i===0?'<p class="hint">'+T.esc(E.instrucao)+'</p>':'')+
+    '<h3 class="esc-frase">'+T.esc(E.itens[i])+'</h3>'+
+    '<div class="esc-ops" role="radiogroup" aria-label="Quanto isso se aplicou a você '+T.esc(E.periodo)+'">'+E.opcoes.map(([v,l])=>
+      '<button type="button" class="esc-op" role="radio" data-esc-op="'+v+'" aria-checked="'+(r[i]===v)+'"><b>'+v+'</b><span>'+T.esc(l)+'</span></button>').join("")+'</div>'+
+    '<div class="btns"><button class="btn ghost" data-esc-ir="-1"'+(i?'':' disabled')+'>‹ Anterior</button>'+(r[i]!=null?'<button class="btn ghost" data-esc-ir="1">Próxima ›</button>':'')+'</div></div>';
+}
+function escResponder(v){
+  const e=escPendentes()[0];if(!e)return;
+  const r=escRascunho(e.id),i=S.escPasso[e.id]||0;r[i]=v;escSalvaRascunho(e.id,r);
+  // próxima sem resposta (ou o fim)
+  let j=r.findIndex((x,k)=>k>i&&x==null);if(j<0)j=r.findIndex(x=>x==null);S.escPasso[e.id]=j<0?r.length:j;
+  render();const f=document.querySelector(".esc h3");if(f){f.setAttribute("tabindex","-1");f.focus({preventScroll:true});}
+}
+function escIr(d){const e=escPendentes()[0];if(!e)return;const n=T.ESCALAS[e.id].itens.length;S.escPasso[e.id]=Math.max(0,Math.min(n,(S.escPasso[e.id]||0)+d));render();}
+function escEnviar(){
+  const e=escPendentes()[0];if(!e)return;
+  const r=T.respostasValidas(e.id,escRascunho(e.id));if(!r){T.toast("Falta responder alguma frase.");return;}
+  S.pendingEsc={...S.pendingEsc,[e.id]:r};lsSet(K_PENDING_ESC,S.pendingEsc);escSalvaRascunho(e.id,null);delete S.escPasso[e.id];
+  S.escObrigada=true;S.escApoio=!!(T.ESCALAS[e.id].apoio&&T.alertaEscala(e.id,r));render();flush();
+}
+/* ---------- Exercícios (a psicóloga libera no painel): leitura + o que ela registra; os registros voltam para a psicóloga ---------- */
+const exDraft=()=>S.exDraft[S.exAberto]=S.exDraft[S.exAberto]||{};
+const exData=iso=>{const d=new Date(iso);return isNaN(d)?"":d.toLocaleDateString("pt-BR",{day:"2-digit",month:"2-digit"})+" "+d.toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"});};
+function exRegistros(id){
+  const enviados=Array.isArray(S.exercicios[id])?S.exercicios[id]:[],fila=S.pendingEx.filter(x=>x.id===id).map(x=>({em:x.em,dados:x.dados,fila:true}));
+  return [...fila.reverse(),...enviados];
+}
+function exerciciosHTML(){
+  const lib=(S.config.exercicios||[]).map(e=>T.EXERCICIOS[e.id]).filter(Boolean),esc=T.esc;
+  const E=S.exAberto&&lib.find(x=>x.id===S.exAberto);
+  if(!E)return '<p class="hint" style="text-align:center">Exercícios e materiais que a sua psicóloga separou para você.</p><div class="ex-lista">'+lib.map(x=>{
+      const n=exRegistros(x.id).length;
+      return '<button class="panel ex-item" data-ex-abrir="'+esc(x.id)+'"><b>'+esc(x.nome)+'</b><span>'+esc(x.resumo)+'</span>'+(x.campos.length?'<small>'+(n?(n===1?"1 registro":n+" registros"):"Toque para começar")+'</small>':'<small>Para ler</small>')+'</button>';
+    }).join("")+'</div>';
+  const f=exDraft(),regs=exRegistros(E.id);
+  const campo=c=>c.tipo==="sim"?'<div class="ex-campo"><span>'+esc(c.rot)+'</span><div class="ex-sim">'+[["1","Sim"],["0","Não"]].map(([v,l])=>'<button type="button" data-ex-sim="'+c.k+':'+v+'" aria-pressed="'+(f[c.k]===(v==="1"))+'">'+l+'</button>').join("")+'</div></div>'
+    :c.tipo==="nota10"||c.tipo==="nota100"?'<label class="ex-campo"><span>'+esc(c.rot)+'</span><input type="number" inputmode="numeric" min="0" max="'+(c.tipo==="nota10"?10:100)+'" step="'+(c.tipo==="nota10"?1:10)+'" data-ex-campo="'+c.k+'" value="'+esc(f[c.k]==null?"":f[c.k])+'"></label>'
+    :'<label class="ex-campo"><span>'+esc(c.rot)+'</span>'+(c.tipo==="longo"?'<textarea rows="3" maxlength="1500" data-ex-campo="'+c.k+'">'+esc(f[c.k]||"")+'</textarea>':'<input type="text" maxlength="300" data-ex-campo="'+c.k+'" value="'+esc(f[c.k]||"")+'">')+'</label>';
+  return '<div class="btns"><button class="btn ghost" data-ex-voltar>‹ Exercícios</button></div>'+
+    '<div class="panel ex"><h3>'+esc(E.nome)+'</h3>'+E.texto.map(t=>'<p>'+esc(t)+'</p>').join("")+'</div>'+
+    (E.campos.length?'<div class="panel ex-form"><h3>Novo registro</h3>'+E.campos.map(campo).join("")+'<p class="hint">O que você registra aqui vai para a sua psicóloga.</p><div class="btns"><button class="btn" data-ex-salvar>Salvar</button></div></div>'+
+      (regs.length?'<div style="display:flex;flex-direction:column;gap:8px"><span class="eyebrow">Seus registros</span>'+regs.map(r=>'<div class="panel ex-reg"><small class="muted">'+esc(exData(r.em))+(r.fila?' · enviando…':'')+'</small>'+
+        E.campos.filter(c=>r.dados[c.k]!=null&&r.dados[c.k]!=="").map(c=>'<p><b>'+esc(c.rot)+'</b><br>'+esc(T.valorCampo(c,r.dados[c.k]))+'</p>').join("")+'</div>').join("")+'</div>':''):'');
+}
+function exSalvar(){
+  const id=S.exAberto,d=T.normRegistro(id,exDraft());
+  if(!d){T.toast("Preencha pelo menos um campo.");return;}
+  S.pendingEx=[...S.pendingEx,{id,dados:d,em:new Date().toISOString()}];lsSet(K_PENDING_EX,S.pendingEx);
+  S.exDraft[id]={};render();T.toast("Registrado. Sua psicóloga vai ver.");flush();
+}
 function render(){
   const total=T.totalPoints(S.config,S.days,S.offset);
   // cada aba só quando a psicóloga liberou; nas Cartas, só as cartas (sem o placar)
   const trilha=T.temTrilha(S.config,S.days);
-  const abas=[...(trilha?["hoje","premios"]:[]),...(S.config.humor?["humor"]:[]),...(S.config.cartas?["cartas"]:[])];
+  const abas=[...(trilha?["hoje","premios"]:[]),...(S.config.humor?["humor"]:[]),...(S.config.cartas?["cartas"]:[]),...(escPendentes().length||S.escObrigada?["escalas"]:[]),...((S.config.exercicios||[]).length?["exercicios"]:[])];
   document.querySelectorAll(".tab[data-tab]").forEach(b=>{b.hidden=!abas.includes(b.dataset.tab);});
   // aba que não está mais liberada: abre na primeira que estiver; se as atividades voltarem a aparecer, volta para o começo
   if(!abas.includes(S.tab)){S.tab=abas[0]||"hoje";S.autoTab=S.tab!=="hoje";}
@@ -281,6 +381,10 @@ function render(){
     v.innerHTML=humorHTML();
   }else if(S.tab==="cartas"){
     v.innerHTML=cartasHTML();
+  }else if(S.tab==="escalas"){
+    v.innerHTML=escalasHTML();
+  }else if(S.tab==="exercicios"){
+    v.innerHTML=exerciciosHTML();
   }else if(S.tab==="premios"){
     v.innerHTML=T.rewardsHTML(S.config,total)+'<p class="hint">Você recebe um aviso quando faltar pouco: 5 pontos para reforçadores de até 99 pontos e 10 pontos para os de 100 ou mais.</p>';
   }else{
@@ -309,7 +413,15 @@ document.addEventListener("click",async e=>{
   if(b.dataset.hmDia){const t=T.todayKey(),k=T.shiftKey(S.hmDia,Number(b.dataset.hmDia));if(k>t||k<T.shiftKey(t,-6))return;S.hmDia=k;S.hmDraft=null;render();return;}
   if(b.dataset.hmN){hmAtual().n=Number(b.dataset.hmN);render();return;}
   if(b.dataset.hmE){const f=hmAtual(),e=b.dataset.hmE;f.e=f.e.includes(e)?f.e.filter(x=>x!==e):[...f.e,e];render();return;}
-  if(b.hasAttribute("data-hm-salvar")){const f=hmAtual();if(!f.n)return;hmGuardar({n:f.n,e:f.e.slice(0,10),t:String(f.t||"").trim().slice(0,600)});T.toast("Registrado. Obrigada por contar como foi o seu dia.");return;}
+  if(b.hasAttribute("data-hm-salvar")){const f=hmAtual();if(!f.n)return;hmGuardar({n:f.n,e:f.e.slice(0,10),t:String(f.t||"").trim().slice(0,600),priv:f.priv});T.toast("Registrado. Obrigada por contar como foi o seu dia.");return;}
+  if(b.dataset.escOp!=null){escResponder(Number(b.dataset.escOp));return;}
+  if(b.dataset.escIr){escIr(Number(b.dataset.escIr));return;}
+  if(b.hasAttribute("data-esc-enviar")){escEnviar();return;}
+  if(b.dataset.exAbrir){S.exAberto=b.dataset.exAbrir;render();window.scrollTo(0,0);return;}
+  if(b.hasAttribute("data-ex-voltar")){S.exAberto=null;render();return;}
+  if(b.dataset.exSim){const [k,v]=b.dataset.exSim.split(":");exDraft()[k]=v==="1";render();return;}
+  if(b.hasAttribute("data-ex-salvar")){exSalvar();return;}
+  if(b.hasAttribute("data-esc-ok")){S.escObrigada=false;S.escApoio=false;render();return;}
   if(b.hasAttribute("data-hm-apagar")){hmGuardar(null);T.toast("Registro do dia apagado.");return;}
   if(b.hasAttribute("data-fc-virar")){
     FC.virada=!FC.virada;b.classList.toggle("virada",FC.virada);b.setAttribute("aria-pressed",FC.virada);
@@ -385,9 +497,13 @@ async function start(token){
   if(prev&&prev.token!==token){lsSet(K_CACHE,null);lsSet(K_PENDING,{});lsSet(K_PENDING_CEL,null);lsSet(K_PENDING_HUMOR,{});}
   S.pending=(prev&&prev.token===token)?lsGet(K_PENDING,{}):{};
   S.pendingHumor=(prev&&prev.token===token)?lsGet(K_PENDING_HUMOR,{}):{};
+  if(prev&&prev.token!==token){lsSet(K_PENDING_ESC,{});lsSet(K_ESC_RASCUNHO,{});lsSet(K_HUMOR_PRIV,{});}
+  S.pendingEsc=(prev&&prev.token===token)?lsGet(K_PENDING_ESC,{}):{};
+  if(prev&&prev.token!==token)lsSet(K_PENDING_EX,[]);
+  S.pendingEx=(prev&&prev.token===token)?(lsGet(K_PENDING_EX,[])||[]):[];
   if(prev&&prev.token===token){
     S.name=prev.name;S.config=T.normConfig(prev.config);T.aplicarTema(S.config.tema);S.days=Object.assign({},prev.days,pendingDays());
-    S.realidade=Object.assign({},prev.realidade,pendingRealidade());S.humor=comPendentesHumor(normHumores(prev.humor));S.offset=prev.offset;S.celebrated=prev.celebrated||{};S.loaded=true;
+    S.realidade=Object.assign({},prev.realidade,pendingRealidade());S.humor=comPendentesHumor(normHumores(prev.humor));S.escalas=prev.escalas||{};S.exercicios=prev.exercicios||{};S.offset=prev.offset;S.celebrated=prev.celebrated||{};S.loaded=true;
     document.getElementById("code-screen").hidden=true;document.getElementById("main").hidden=false;render();
   }
   try{
@@ -406,6 +522,9 @@ async function start(token){
 function refresh(){if(S.token&&S.loaded)load().then(ok=>{if(ok){render();flush();checkRewards();}}).catch(()=>{S.online=false;renderSync();});}
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"){S.viewDate=S.viewDate>T.todayKey()?T.todayKey():S.viewDate;if(S.hmDia>T.todayKey())S.hmDia=T.todayKey();refresh();}});
 // anotação do humor: guarda enquanto ela digita (sem redesenhar a tela) e libera o Salvar
+// exercícios: guarda o que ela digita sem redesenhar a tela
+document.addEventListener("input",e=>{const k=e.target.dataset&&e.target.dataset.exCampo;if(!k)return;exDraft()[k]=e.target.value;});
+document.addEventListener("change",e=>{if(e.target.id!=="hm-priv")return;const f=hmAtual();f.priv=!e.target.checked;f.t=(document.getElementById("hm-t")||{}).value||f.t;render();});
 document.addEventListener("input",e=>{if(e.target.id!=="hm-t")return;const f=hmAtual();f.t=e.target.value;const b=document.querySelector("[data-hm-salvar]");if(b){const ok=hmIgual({...f,t:f.t.trim()},S.humor[S.hmDia]);b.disabled=!f.n||ok;b.textContent=ok?"Salvo ✓":"Salvar";}});
 window.addEventListener("online",()=>{flush();refresh();trySaveCelebrated();});
 

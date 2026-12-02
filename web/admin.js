@@ -48,8 +48,20 @@ async function loadDays(){
   data.forEach(d=>{S.days[d.day]=d.done||[];S.realidade[d.day]=d.realidade||{};const h=T.normHumor(d.humor);if(h)S.humor[d.day]=h;});
 }
 async function refresh(){
+  if(S.secretaria){await loadSecretaria();render();return;}
   try{await loadPatients();await loadDays();}catch(e){T.toast("Não consegui carregar os dados. Confira a internet.");}
   render();
+}
+/* Secretária: a conta dela está cadastrada (pelo e-mail) na equipe de uma psicóloga. Vê só a Agenda e o Financeiro dela;
+   as pacientes (nome e celular) vêm de secretaria_contexto(). Quem não é secretária recebe null e segue normal. */
+async function contextoSecretaria(){
+  try{const {data,error}=await sb.rpc("secretaria_contexto");if(error||!data||!data.dono)return null;return data;}catch(_){return null;}
+}
+async function loadSecretaria(){
+  const c=await contextoSecretaria();
+  if(!c){T.toast("Não consegui carregar a agenda. Confira a internet.");return;}
+  S.secretaria={dono:c.dono,fin:c.fin||{}};
+  S.patients=(c.pacientes||[]).map(p=>({...p,config:T.normConfig({}),token:"",point_offset:0,celebrated:{}}));ordenar();
 }
 async function savePatient(fields,okMsg){
   const p=cur();if(!p)return false;
@@ -68,6 +80,18 @@ async function setCartas(cartas){
   const p=cur();if(!p)return false;
   const {cartas:_,...resto}=p.config;
   return savePatient({config:cartas?{...resto,cartas}:resto});
+}
+// usado pelo recurso Escalas: o que fica pedido no app dela ([{id, desde}], ou vazio para tirar)
+async function setEscalas(escalas){
+  const p=cur();if(!p)return false;
+  const {escalas:_,...resto}=p.config,lista=T.normEscalas(escalas);
+  return savePatient({config:lista.length?{...resto,escalas:lista}:resto});
+}
+// usado pelo recurso Exercícios e materiais: o que fica liberado no app dela ([{id, desde}], ou vazio para tirar)
+async function setExercicios(lista){
+  const p=cur();if(!p)return false;
+  const {exercicios:_,...resto}=p.config,l=T.normExercicios(lista);
+  return savePatient({config:l.length?{...resto,exercicios:l}:resto});
 }
 async function addActivities(names){
   const p=cur();if(!p)return -1;
@@ -125,6 +149,12 @@ const FER_ICON={lib:"lib",consulta:"consulta",criar:"criar",agenda:"agenda",fin:
 function renderRail(p,nArq){
   const nav=document.getElementById("rail");if(!nav)return;
   const it=(act,ic,label,on,extra)=>'<button class="rail-btn" data-act="'+act+'" title="'+label+'" aria-label="'+label+'"'+(on!=null?' aria-pressed="'+!!on+'"':'')+(extra||"")+'>'+icon(ic)+'<span class="rail-label">'+label+'</span></button>';
+  if(S.secretaria){
+    nav.innerHTML='<button class="rail-btn rail-toggle" data-act="rail" aria-expanded="'+S.railOpen+'" title="Menu" aria-label="Menu">'+icon("mais")+'<span class="rail-label">Menu</span></button>'+
+      FERRAMENTAS.filter(([k])=>k==="agenda"||k==="fin").map(([k,l])=>it(k,FER_ICON[k],l,S.lib===k)).join("")+
+      it("refresh","atualizar","Atualizar")+'<span class="rail-fim"></span>'+it("logout","sair","Sair");
+    nav.classList.toggle("aberta",S.railOpen);document.body.classList.toggle("rail-aberta",S.railOpen);return;
+  }
   nav.innerHTML='<button class="rail-btn rail-toggle" data-act="rail" aria-expanded="'+S.railOpen+'" title="'+(S.railOpen?"Esconder os nomes":"Mostrar os nomes")+'" aria-label="'+(S.railOpen?"Esconder os nomes":"Mostrar os nomes")+'">'+icon("mais")+'<span class="rail-label">Menu</span></button>'+
     it("home","pacientes","Pacientes",!S.lib)+
     it("new","novo","Nova paciente")+
@@ -203,6 +233,7 @@ async function loadAniv(){
 }
 function render(){
   const main=document.getElementById("main");
+  if(S.secretaria&&S.lib!=="agenda"&&S.lib!=="fin")S.lib="agenda"; // a secretária só tem a Agenda e o Financeiro
   const p=cur();
   const opt=(x,i)=>'<option value="'+x.id+'"'+(x.id===S.current?" selected":"")+'>'+T.esc(privado()?"****** ("+(i+1)+")":x.name)+'</option>';
   const ativas=S.patients.filter(x=>!arquivada(x)||(x.id===S.current&&!S.verArq)),arqs=S.patients.filter(arquivada);
@@ -216,7 +247,7 @@ function render(){
     const tela=telaDe(S.lib);
     main.innerHTML=html+tela.html();
     document.getElementById("app").classList.add("xwide");
-    tela.mount({sb,pacientes:naoArquivadas(),todas:S.patients});
+    tela.mount({sb,pacientes:naoArquivadas(),todas:S.patients,...(S.secretaria?{secretaria:true,dono:S.secretaria.dono,fin:S.secretaria.fin}:{})});
     return;
   }
   if(S.creating){
@@ -238,7 +269,7 @@ function render(){
   main.innerHTML=html;
   document.getElementById("app").classList.toggle("xwide",!!p&&S.tab==="caso");
   if(p&&S.tab==="acesso")drawQR(p);
-  if(p&&S.tab==="caso")window.TrilhaCase.mount({sb,patient:p,addActivities,setCartas,
+  if(p&&S.tab==="caso")window.TrilhaCase.mount({sb,patient:p,addActivities,setCartas,setEscalas,setExercicios,
     // o painel da trilha (pontos, histórico, evolução) aparece nos Recursos como "Ativação comportamental"
     // a Configuração (reforçadores, atividades, comemoração, pontos) fica dentro dela, em "Configurar"
     ativacao:{html:()=>ativacaoHTML(p),progress:()=>T.totalPoints(p.config,S.days,p.point_offset)+" pts",refresh,dirty:()=>S.dirty},
@@ -335,7 +366,8 @@ function humorHTML(p){
       '<li>'+T.humorFace(z.x.n,30)+'<div class="hm-item"><div class="hm-item-topo"><b>'+T.esc(T.dayLabel(z.k))+'</b><span class="muted">'+T.esc(T.humorLabel(z.x.n))+'</span>'+
         '<button class="linkish" data-hm-edit="'+z.k+'"'+(S.hasHumor?"":" disabled")+'>Corrigir</button></div>'+
         (z.x.e.length?'<div class="hm-emocoes">'+z.x.e.map(e=>'<span class="hm-chip">'+T.esc(e)+'</span>').join("")+'</div>':'')+
-        (z.x.t?'<p class="hm-texto" data-pv>'+T.esc(z.x.t)+'</p>':'')+'</div></li>').join("")+'</ul></div>';
+        (z.x.t?'<p class="hm-texto" data-pv>'+T.esc(z.x.t)+'</p>':'')+
+        (z.x.p?'<p class="hint hm-privado">Escreveu algo só para ela neste dia (fica no celular dela).</p>':'')+'</div></li>').join("")+'</ul></div>';
   }
   return h;
 }
@@ -362,6 +394,8 @@ function humorFormHTML(){
       (f.novo?'':'<button class="btn ghost" data-hm="apagar">Apagar o registro</button>')+'</div></div>';
 }
 async function humorGravar(dia,h){
+  // corrigir a carinha não apaga a marca de que ela escreveu algo só para ela (o texto continua no celular dela)
+  if(h&&!h.t&&S.humor[dia]&&S.humor[dia].p)h={...h,p:true};
   const {error}=await sb.from("days").upsert({patient_id:S.current,day:dia,humor:h},{onConflict:"patient_id,day"});
   if(error)throw error;
   if(h)S.humor[dia]=T.normHumor(h);else delete S.humor[dia];
@@ -579,7 +613,7 @@ document.addEventListener("click",async e=>{
   if(FERRAMENTAS.some(([k])=>k===ds.act)){
     if(S.dirty){T.toast(SALVE_CFG);return;}
     if(!S.lib&&window.TrilhaCase.pending())window.TrilhaCase.flush();
-    S.lib=S.lib===ds.act?false:ds.act;S.creating=false;render();window.scrollTo(0,0);return;
+    S.lib=S.lib===ds.act&&!S.secretaria?false:ds.act;S.creating=false;render();window.scrollTo(0,0);return;
   }
   if(ds.act==="tema"){
     const id=T.temaValido(ds.arg);if(id===S.tema||S.busy)return;
@@ -675,7 +709,9 @@ document.addEventListener("click",async e=>{
       // as cartas liberadas no app (Cartas de intimidade) e o que aparece lá não passam por esta tela: seguem como estão
       ...(p.config.cartas?{cartas:p.config.cartas}:{}),
       ...(p.config.trilha===true||p.config.trilha===false?{trilha:p.config.trilha}:{}),
-      ...(p.config.humor?{humor:true}:{})
+      ...(p.config.humor?{humor:true}:{}),
+      ...(p.config.escalas?{escalas:p.config.escalas}:{}),
+      ...(p.config.exercicios?{exercicios:p.config.exercicios}:{})
     };
     // um reforçador que ficou mais caro (ou sumiu) volta a poder ser comemorado dessa vez em diante;
     // nunca AUMENTA a contagem aqui — se baratear e passar a valer mais vezes, quem faz o app da
@@ -783,6 +819,9 @@ async function showMain(){
   try{const {data}=await sb.auth.getUser();const md=data&&data.user&&data.user.user_metadata||{};S.tema=T.aplicarTema(md.tema);
     S.arq=new Set(Array.isArray(md.arquivados)?md.arquivados.map(String):[]);}catch(_){}
   document.getElementById("rail").hidden=false;document.getElementById("pv-toggle").hidden=false;document.body.classList.add("com-rail");setPrivado(privado());
+  // secretária de alguma psicóloga? então só a Agenda e o Financeiro dela
+  const c=await contextoSecretaria();
+  if(c){S.secretaria={dono:c.dono,fin:c.fin||{}};S.patients=(c.pacientes||[]).map(p=>({...p,config:T.normConfig({}),token:"",point_offset:0,celebrated:{}}));ordenar();S.lib="agenda";render();return;}
   await refresh();
   loadCota();
   loadAniv();

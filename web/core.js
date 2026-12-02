@@ -147,7 +147,9 @@ function normConfig(c){
     ...(TEMAS[c.tema]&&Object.prototype.hasOwnProperty.call(TEMAS,c.tema)?{tema:c.tema}:{}),
     ...(c.trilha===true||c.trilha===false?{trilha:c.trilha}:{}),
     ...(c.humor===true?{humor:true}:{}),
-    ...(cartas?{cartas}:{})
+    ...(cartas?{cartas}:{}),
+    ...(normEscalas(c.escalas).length?{escalas:normEscalas(c.escalas)}:{}),
+    ...(normExercicios(c.exercicios).length?{exercicios:normExercicios(c.exercicios)}:{})
   };
 }
 /* Atividades e Reforçadores aparecem no app dela? Vale o que a psicóloga escolheu. Sem escolha: sim, a não ser que ela tenha
@@ -275,7 +277,8 @@ function normHumor(h){
   if(!h||typeof h!=="object")return null;
   const n=Math.round(Number(h.n));if(!(n>=1&&n<=5))return null;
   const e=[...new Set((Array.isArray(h.e)?h.e:[]).map(x=>String(x).trim().slice(0,30)).filter(Boolean))].slice(0,10);
-  return {n,e,t:String(h.t==null?"":h.t).slice(0,600)};
+  // p = ela escreveu algo e escolheu guardar só no celular dela (o texto não vem para cá)
+  return {n,e,t:String(h.t==null?"":h.t).slice(0,600),...(h.p===true?{p:true}:{})};
 }
 const humorLabel=n=>(HUMOR.find(x=>x[0]===n)||[0,""])[1];
 // cor pela leitura calmo -> severo do app: 1-2 terracota, 3 oliva, 4-5 verde
@@ -288,6 +291,148 @@ function humorFace(n,size,extra){
     '<circle cx="11" cy="13" r="1.9" fill="currentColor"/><circle cx="21" cy="13" r="1.9" fill="currentColor"/>'+
     '<path d="M9.5 '+(21-c/2)+' Q16 '+(21+c)+' 22.5 '+(21-c/2)+'" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
 }
+
+/* ---------- Escalas (recurso Escalas): a psicóloga pede no app, a paciente responde, a pontuação sai daqui ----------
+   config.escalas = [{id, desde}]: "desde" é o dia do pedido; uma resposta desse dia em diante vale como respondida.
+   DASS-21: Lovibond & Lovibond (1995), domínio público; versão brasileira de Vignola & Tucci (2014). Cada subescala soma 7
+   itens (0 a 3) e é multiplicada por 2 para usar os pontos de corte da DASS-42 (Lovibond & Lovibond, 2004). */
+const ESCALAS={
+  dass21:{id:"dass21",nome:"DASS-21",titulo:"Escala de Depressão, Ansiedade e Estresse (DASS-21)",periodo:"durante a última semana",
+    instrucao:"Leia cada frase e marque o quanto ela se aplicou a você durante a última semana. Não há respostas certas ou erradas.",
+    opcoes:[[0,"Não se aplicou de maneira alguma"],[1,"Aplicou-se em algum grau, ou por pouco tempo"],[2,"Aplicou-se em algum grau considerável, ou por uma boa parte do tempo"],[3,"Aplicou-se muito, ou na maioria do tempo"]],
+    itens:["Achei difícil me acalmar","Senti minha boca seca","Não consegui vivenciar nenhum sentimento positivo",
+      "Tive dificuldade em respirar em alguns momentos (ex. respiração ofegante, falta de ar, sem ter feito esforço físico)",
+      "Achei difícil ter iniciativa para fazer as coisas","Tive a tendência de reagir de forma exagerada às situações","Senti tremores (ex. nas mãos)",
+      "Senti que estava sempre nervoso(a)","Preocupei-me com situações em que eu pudesse entrar em pânico e parecesse ridículo(a)",
+      "Senti que não tinha nada a desejar","Senti-me agitado(a)","Achei difícil relaxar","Senti-me depressivo(a) e sem ânimo",
+      "Fui intolerante com as coisas que me impediam de continuar o que eu estava fazendo","Senti que ia entrar em pânico",
+      "Não consegui me entusiasmar com nada","Senti que não tinha valor como pessoa","Senti que estava um pouco emotivo(a)/sensível demais",
+      "Sabia que meu coração estava alterado mesmo não tendo feito nenhum esforço físico (ex. aumento da frequência cardíaca, disritmia cardíaca)",
+      "Senti medo sem ter motivo","Senti que a vida não tinha sentido"],
+    // [chave, nome, itens (1 a 21), limite de cada faixa até "Severo"] — acima do último, "Extremamente severo"
+    sub:[["d","Depressão",[3,5,10,13,16,17,21],[9,13,20,27]],["a","Ansiedade",[2,4,7,9,15,19,20],[7,9,14,19]],["e","Estresse",[1,6,8,11,12,14,18],[14,18,25,33]]],
+    mult:2,max:42,faixas:["Normal","Leve","Moderado","Severo","Extremamente severo"],
+    fonte:"Lovibond & Lovibond (1995). Versão brasileira: Vignola & Tucci (2014). Pontos de corte: Lovibond & Lovibond (2004)."},
+  // PHQ-9 e GAD-7: domínio público (Pfizer). Pontos de corte dos artigos originais.
+  phq9:{id:"phq9",nome:"PHQ-9",titulo:"Questionário sobre a Saúde do Paciente (PHQ-9)",periodo:"nas últimas 2 semanas",
+    instrucao:"Nas últimas 2 semanas, com que frequência você foi incomodado(a) por cada um destes problemas?",
+    opcoes:[[0,"Nenhuma vez"],[1,"Vários dias"],[2,"Mais da metade dos dias"],[3,"Quase todos os dias"]],
+    itens:["Pouco interesse ou pouco prazer em fazer as coisas","Se sentir “para baixo”, deprimido(a) ou sem perspectiva",
+      "Dificuldade para pegar no sono ou permanecer dormindo, ou dormir mais do que o de costume","Se sentir cansado(a) ou com pouca energia",
+      "Falta de apetite ou comendo demais","Se sentir mal consigo mesmo(a), ou achar que você é um fracasso ou que decepcionou sua família ou você mesmo(a)",
+      "Dificuldade para se concentrar nas coisas, como ler o jornal ou ver televisão",
+      "Lentidão para se movimentar ou falar, a ponto de outras pessoas perceberem; ou o oposto: estar tão agitado(a) ou irrequieto(a) que você fica andando de um lado para o outro muito mais do que de costume",
+      "Pensar em se ferir de alguma maneira ou que seria melhor estar morto(a)"],
+    sub:[["t","Total",[1,2,3,4,5,6,7,8,9],[4,9,14,19]]],mult:1,max:27,faixas:["Mínimo","Leve","Moderado","Moderadamente grave","Grave"],
+    // pergunta 9 acima de zero: aviso em destaque para a psicóloga, e o app mostra onde pedir ajuda
+    alerta:{item:9,texto:"Ela respondeu acima de zero na pergunta 9 (pensar em se ferir ou que seria melhor estar morto(a)). Avalie o risco com ela."},
+    apoio:true,
+    fonte:"Kroenke, Spitzer & Williams (2001). Versão brasileira validada por Santos et al. (2013). Domínio público."},
+  gad7:{id:"gad7",nome:"GAD-7",titulo:"Escala de Ansiedade Generalizada (GAD-7)",periodo:"nas últimas 2 semanas",
+    instrucao:"Nas últimas 2 semanas, com que frequência você foi incomodado(a) por cada um destes problemas?",
+    opcoes:[[0,"Nenhuma vez"],[1,"Vários dias"],[2,"Mais da metade dos dias"],[3,"Quase todos os dias"]],
+    itens:["Sentir-se nervoso(a), ansioso(a) ou muito tenso(a)","Não ser capaz de impedir ou de controlar as preocupações","Preocupar-se muito com diversas coisas",
+      "Dificuldade para relaxar","Ficar tão agitado(a) que se torna difícil permanecer sentado(a)","Ficar facilmente aborrecido(a) ou irritado(a)",
+      "Sentir medo como se algo horrível fosse acontecer"],
+    sub:[["t","Total",[1,2,3,4,5,6,7],[4,9,14]]],mult:1,max:21,faixas:["Mínimo","Leve","Moderado","Grave"],
+    fonte:"Spitzer, Kroenke, Williams & Löwe (2006). Propriedades no Brasil: Silva et al. (2023). Domínio público."},
+  sast:{id:"sast",nome:"SAST",titulo:"Escala de Rastreamento para Dependência de Sexo (SAST)",periodo:"nos últimos 12 meses",
+    instrucao:"Responda sim ou não, pensando nos últimos 12 meses. Não há respostas certas ou erradas: responda com sinceridade.",
+    opcoes:[[0,"Não"],[1,"Sim"]],
+    itens:["Você sofreu abuso sexual quando criança ou na adolescência?","Você tem assinado ou comprado regularmente revistas pornográficas?",
+      "Seus pais tiveram problemas de ordem sexual?","Você frequentemente se percebe preocupado(a) com questões sexuais?","Você acha que seu comportamento sexual não é normal?",
+      "Seu(sua) esposo(a) ou companheiro(a) se preocupa ou até mesmo reclama de seu comportamento sexual?",
+      "Para você é difícil interromper seu comportamento sexual mesmo sabendo que é inadequado?","Você chega a se sentir mal por causa de sua conduta sexual?",
+      "Sua conduta sexual já causou problemas a você ou à sua família?","Você alguma vez buscou ajuda para lidar com comportamentos sexuais de que não gostava?",
+      "Você já chegou a se preocupar com o fato das pessoas descobrirem a respeito de suas atividades sexuais?","Alguém já se feriu emocionalmente devido à sua conduta sexual?",
+      "Alguma de suas atividades sexuais é ilegal?","Você já prometeu deixar de fazer alguma coisa relacionada ao seu comportamento sexual?",
+      "Você já fez alguma tentativa de interromper algum aspecto de sua conduta sexual e acabou não conseguindo?","Você tem que esconder dos outros algum aspecto de seu comportamento sexual?",
+      "Você já tentou parar de fazer alguma coisa relacionada a sua atividade sexual?","Você já achou que o seu comportamento sexual era degradante?",
+      "Para você, sexo é uma forma de escapar de seus problemas?","Você se sente deprimido(a) após fazer sexo?","Você já sentiu necessidade de deixar de praticar alguma forma de comportamento sexual?",
+      "Sua atividade sexual interfere em sua vida familiar?","Você já manteve práticas sexuais com menores de idade?","Você sente que é controlado(a) por seu desejo sexual?",
+      "Você sente que seu desejo sexual é mais forte do que você?"],
+    sub:[["t","Total",Array.from({length:25},(_,i)=>i+1),[5]]],mult:1,max:25,faixas:["Abaixo do ponto de corte","Rastreamento positivo"],
+    fonte:"Carnes (1989). Versão brasileira: Silveira, Vieira, Palomo & Silveira (2000), ponto de corte 6."}
+};
+// pergunta de risco respondida acima de zero (só nas escalas que têm uma)
+const alertaEscala=(id,r)=>{const E=ESCALAS[id];return !!(E&&E.alerta&&Array.isArray(r)&&Number(r[E.alerta.item-1])>0);};
+const temEscala=id=>Object.prototype.hasOwnProperty.call(ESCALAS,id);
+function normEscalas(x){
+  const vistos=new Set();
+  return (Array.isArray(x)?x:[]).filter(e=>e&&temEscala(e.id)&&/^\d{4}-\d{2}-\d{2}$/.test(e.desde||"")&&!vistos.has(e.id)&&vistos.add(e.id)).map(e=>({id:e.id,desde:e.desde}));
+}
+// respostas completas (uma por item, de 0 a 3)? devolve as respostas limpas ou null
+function respostasValidas(id,r){
+  const E=ESCALAS[id];if(!E||!Array.isArray(r)||r.length!==E.itens.length)return null;
+  const v=r.map(Number);return v.every(n=>Number.isInteger(n)&&n>=0&&n<=E.opcoes.length-1)?v:null;
+}
+// pontuação por subescala: bruto (soma), escore (bruto × mult) e a faixa (0 = Normal … 4 = Extremamente severo)
+function pontuarEscala(id,r){
+  const E=ESCALAS[id],v=respostasValidas(id,r);if(!v)return null;
+  return E.sub.map(([k,nome,itens,cortes])=>{
+    const bruto=itens.reduce((s,i)=>s+v[i-1],0),escore=bruto*E.mult,nivel=cortes.findIndex(c=>escore<=c);
+    const n=nivel<0?cortes.length:nivel;
+    return {k,nome,bruto,escore,nivel:n,faixa:E.faixas[n]};
+  });
+}
+
+
+/* ---------- Exercícios e materiais (recurso do painel; aba Exercícios no app) ----------
+   Conteúdo próprio do Organizer, escrito a partir de técnicas clássicas da TCC. A psicóloga libera cada um para cada paciente
+   (config.exercicios = [{id, desde}]). "campos" = o que a paciente registra no app (cada registro volta para o painel);
+   sem campos = só leitura. Tipos de campo: texto (curto), longo, nota10 (0 a 10), nota100 (0 a 100, de 10 em 10), sim (sim/não). */
+const EXERCICIOS={
+  rpd:{id:"rpd",nome:"Registro de pensamentos",resumo:"Para quando a emoção apertar: anotar a situação, o pensamento e olhar para ele de outro jeito.",
+    texto:["Nem sempre é a situação que nos faz sentir de um jeito: é o que pensamos sobre ela. Anotar ajuda a enxergar o pensamento e a conferir se ele é tão verdadeiro quanto parece.",
+      "Preencha quando perceber uma mudança forte no que está sentindo, de preferência no mesmo dia."],
+    campos:[{k:"situacao",rot:"O que aconteceu? (onde, com quem, quando)",tipo:"longo"},{k:"emocao",rot:"O que você sentiu?",tipo:"texto"},
+      {k:"intensidade",rot:"Quão forte foi a emoção? (0 a 100)",tipo:"nota100"},{k:"pensamento",rot:"O que passou pela sua cabeça?",tipo:"longo"},
+      {k:"favor",rot:"O que mostra que esse pensamento é verdade?",tipo:"longo"},{k:"contra",rot:"O que mostra que ele pode não ser bem assim?",tipo:"longo"},
+      {k:"alternativo",rot:"Um jeito mais equilibrado de pensar sobre isso",tipo:"longo"},{k:"depois",rot:"E agora, quão forte está a emoção? (0 a 100)",tipo:"nota100"}]},
+  respiracao:{id:"respiracao",nome:"Respiração diafragmática",resumo:"Uma respiração lenta, pela barriga, para baixar a ativação do corpo.",
+    texto:["Sente-se ou deite-se de um jeito confortável. Coloque uma mão no peito e a outra na barriga.",
+      "Inspire pelo nariz contando até 4, deixando a barriga subir (a mão do peito quase não se mexe). Segure por 1 ou 2 segundos.",
+      "Solte o ar devagar pela boca, contando até 6. Repita por 5 minutos.",
+      "Funciona melhor quando é treinada todos os dias, também nos momentos tranquilos, e não só na hora da crise."],
+    campos:[{k:"antes",rot:"Ansiedade antes (0 a 10)",tipo:"nota10"},{k:"depois",rot:"Ansiedade depois (0 a 10)",tipo:"nota10"},{k:"obs",rot:"Como foi? (opcional)",tipo:"texto"}]},
+  prazer:{id:"prazer",nome:"Atividades que fazem bem",resumo:"Escolher pequenas atividades agradáveis ou importantes e registrar como foi.",
+    texto:["Quando o humor cai, a gente tende a fazer menos coisas, e fazer menos derruba ainda mais o humor. Dá para inverter esse ciclo começando pequeno.",
+      "Ideias: caminhar 10 minutos, ouvir uma música de que gosta, ligar para alguém, tomar um café com calma, cozinhar algo simples, arrumar um cantinho da casa, ver o pôr do sol, ler algumas páginas.",
+      "Não espere ter vontade: a vontade costuma vir depois de começar."],
+    campos:[{k:"atividade",rot:"O que você fez?",tipo:"texto"},{k:"prazer",rot:"Quanto prazer trouxe? (0 a 10)",tipo:"nota10"},{k:"sentido",rot:"Quanto sentido ou sensação de dever cumprido? (0 a 10)",tipo:"nota10"}]},
+  enfrentamento:{id:"enfrentamento",nome:"Cartão de enfrentamento",resumo:"Um lembrete pronto para as situações difíceis: o que dizer a si mesma(o) e o que fazer.",
+    texto:["Monte o cartão com calma, de preferência junto com a sua psicóloga, e deixe à mão (pode tirar print). Na hora difícil, é só ler."],
+    campos:[{k:"situacao",rot:"Quando usar este cartão",tipo:"texto"},{k:"lembrar",rot:"O que é importante me lembrar",tipo:"longo"},{k:"fazer",rot:"O que eu posso fazer",tipo:"longo"}]},
+  preocupacao:{id:"preocupacao",nome:"Horário da preocupação",resumo:"Adiar as preocupações para um horário combinado, em vez de ruminar o dia inteiro.",
+    texto:["Escolha um horário fixo do dia, de 15 a 20 minutos, para pensar nas preocupações (de preferência longe da hora de dormir).",
+      "Quando uma preocupação aparecer fora desse horário, anote aqui em poucas palavras e volte para o que estava fazendo.",
+      "No horário combinado, leia o que anotou: o que dá para resolver vira um próximo passo; o que não depende de você, você pode deixar ir."],
+    campos:[{k:"preocupacao",rot:"A preocupação",tipo:"texto"},{k:"resolver",rot:"Dá para fazer algo sobre isso?",tipo:"sim"},{k:"passo",rot:"Se sim, qual o próximo passo?",tipo:"texto"}]},
+  sono:{id:"sono",nome:"Cuidados com o sono",resumo:"Hábitos que ajudam a dormir melhor (só leitura).",
+    texto:["Tente deitar e levantar no mesmo horário todos os dias, inclusive no fim de semana.",
+      "Use a cama para dormir: evite trabalhar, comer ou ficar no celular deitada(o). Diminua as telas e a luz forte na última hora antes de deitar.",
+      "Evite café, chá preto, refrigerante de cola e energéticos depois do meio da tarde, e álcool perto da hora de dormir.",
+      "Se não pegar no sono em uns 20 minutos, levante, faça algo calmo com pouca luz e volte quando sentir sono.",
+      "Movimentar o corpo durante o dia ajuda, mas evite exercício intenso perto de deitar."],
+    campos:[]}
+};
+const temExercicio=id=>Object.prototype.hasOwnProperty.call(EXERCICIOS,id);
+function normExercicios(x){
+  const vistos=new Set();
+  return (Array.isArray(x)?x:[]).filter(e=>e&&temExercicio(e.id)&&/^\d{4}-\d{2}-\d{2}$/.test(e.desde||"")&&!vistos.has(e.id)&&vistos.add(e.id)).map(e=>({id:e.id,desde:e.desde}));
+}
+// registro limpo de um exercício (só os campos dele, no formato certo); null se vazio
+function normRegistro(id,d){
+  const E=EXERCICIOS[id];if(!E||!d||typeof d!=="object")return null;const out={};
+  E.campos.forEach(c=>{
+    const v=d[c.k];if(v==null||v==="")return;
+    if(c.tipo==="nota10"||c.tipo==="nota100"){const n=Number(v),max=c.tipo==="nota10"?10:100;if(Number.isFinite(n)&&n>=0&&n<=max)out[c.k]=Math.round(n);}
+    else if(c.tipo==="sim"){if(v===true||v===false)out[c.k]=v;}
+    else{const t=String(v).trim().slice(0,c.tipo==="longo"?1500:300);if(t)out[c.k]=t;}
+  });
+  return Object.keys(out).length?out:null;
+}
+const valorCampo=(c,v)=>v==null?"":c.tipo==="sim"?(v?"Sim":"Não"):String(v);
 
 /* ---------- qual paciente um texto cita ----------
    Título de compromisso do Google, linha de planilha... Vale o nome completo; ou o primeiro nome com outro pedaço do nome;
@@ -364,5 +509,6 @@ const pv=s=>document.documentElement.classList.contains("privado")?"******":s;
 window.Trilha={temTrilha,pv,CELEB_LABEL,EMPTY_CONFIG,TEMAS,aplicarTema,temaValido,DEFAULT_CONFIG,REALIDADE_SCALE,todayKey,shiftKey,keyDate,dayLabel,normConfig,byPoints,bySuds,dayPoints,rawPoints,totalPoints,
   nearWindow,sortedRewards,rewardStatus,rewardCycle,nextUp,nearest,pickStyle,esc,sudsChip,sudsClass,realidadeShort,realidadeHistory,
   weekStart,periodRange,periodStats,comparePeriods,HUMOR,EMOCOES,normHumor,humorLabel,humorClass,humorFace,normNome,casaNome,
+  ESCALAS,temEscala,normEscalas,respostasValidas,pontuarEscala,alertaEscala,EXERCICIOS,temExercicio,normExercicios,normRegistro,valorCampo,
   scoreHTML,nudgeHTML,rewardsHTML,weekHTML,toast,celebrate};
 })();

@@ -194,6 +194,39 @@ alternativa/backup; não é o endereço usado no dia a dia.
   (calendário e o que ela fez em cada dia, com a Realidade).
   O texto dos PDFs é extraído no navegador ao enviar e entra na Consulta clínica (PDF digitalizado como imagem
   não tem texto; materiais antigos: *Preparar* no cartão).
+- **Pasta de recursos**: Formulação → Recursos → *Escolher recursos*. Cada paciente tem a própria lista: marque os recursos
+  que fazem sentido para ela (os outros ficam guardados na pasta). Sem escolha, aparecem os que já têm algo dela. Tirar da lista
+  não apaga nada.
+- **Exercícios e materiais** (Recursos): pasta própria do Organizer (conteúdo original, técnicas clássicas da TCC):
+  registro de pensamentos, respiração diafragmática, atividades que fazem bem, cartão de enfrentamento, horário da
+  preocupação e cuidados com o sono (leitura). *Liberar no app* por paciente (config.exercicios) faz aparecer a aba
+  *Exercícios* no app; o que ela registra volta para o painel (tabela `exercicio_registros`, função
+  `patient_registrar_exercicio`; até 40 registros por dia). Para incluir um exercício: `EXERCICIOS` em core.js.
+- **Modelo cognitivo** (Recursos): psicoeducação de 1º nível com um exemplo dela (situação → pensamento automático → emoção →
+  comportamento/resposta fisiológica, com as setas de volta). Diagrama desenhado na hora; entra no *Imprimir / PDF*.
+- **Escalas** (Recursos): DASS-21 (Lovibond & Lovibond, domínio público; versão brasileira de Vignola & Tucci, 2014), PHQ-9 e
+  GAD-7 (domínio público; pontos de corte dos artigos originais) e SAST (versão brasileira de Silveira et al., 2000, corte 6).
+  No PHQ-9, pergunta 9 acima de zero: aviso em destaque no painel e, no app, onde pedir ajuda (CVV 188). Para incluir uma escala:
+  `ESCALAS` em core.js e o número de itens/resposta máxima em `patient_responder_escala` (schema.sql).
+  *Pedir no app* faz aparecer a aba *Questionário* no app dela (uma frase por vez; some depois que ela responde; ela não vê a
+  pontuação). *Aplicar agora* marca as respostas na sessão. Pontuação ×2 com os pontos de corte de 2004, um gráfico por
+  subescala com as faixas ao fundo e a tabela com as respostas. Tabela `escala_respostas`, função `patient_responder_escala`.
+- **Diário do humor, texto só da paciente**: no app, se ela desmarcar *Minha psicóloga pode ler o que escrevi*, o texto fica só no
+  celular dela; no banco ficam a carinha, as emoções e a marca `p` (o painel mostra que ela escreveu algo só para ela).
+- **Pacote de sessões** (Financeiro → Valores → *Pacote*, com o valor do pacote e quantas sessões vêm nele): o pacote é um
+  lançamento com o número de sessões; as sessões da Agenda, a partir do início dele, vão descontando (do mais antigo que ainda
+  tem sessão). A Agenda mostra "sessão 2 de 4 do pacote"; o Financeiro avisa quando falta 1, quando acabou ou quando já houve
+  sessão fora do pacote, com *Lançar pacote novo*. Avulsa continua sendo *Por sessão*.
+- **Agenda**: cada sessão mostra se está paga ou a receber (do Financeiro; mensalidade e "sessão 2 de 4 do mês" para quem paga por
+  mês). Ao abrir uma sessão: *Para retomar* (o que ficou "para a próxima" na última nota) e *Pedir confirmação no WhatsApp*
+  (abre a conversa com a mensagem pronta; não envia sozinho). *Bloquear horário*: supervisão, almoço, folga, uma vez ou toda
+  semana (tabela `agenda_bloqueios`; não vai para o Google nem para o app).
+- **Secretária**: Agenda → aba *Secretária* → a psicóloga cadastra o e-mail dela (tabela `equipe`). Quem administra o
+  Organizer cria a conta no Supabase (Authentication → Add user, com o mesmo e-mail e *Auto Confirm*: só vale e-mail
+  confirmado). Ao entrar, ela vê só a Agenda (sem Google e sem as notas) e o Financeiro (sem importar planilha e sem mudar a
+  regra de atraso) da psicóloga; o que ela lança ou bloqueia fica na conta da psicóloga. As pacientes (nome e celular) chegam
+  por `secretaria_contexto()`; a ficha, o app (days), as escalas e a tabela patients ficam fechados para ela (RLS + funções
+  `sou_secretaria_de`, `secretaria_do_paciente`, `paciente_de`). Tirar o acesso vale na hora. Uma psicóloga por secretária.
 - **Consulta clínica**: na barra lateral, fora das pacientes. A IA procura nos PDFs da Biblioteca, pesquisa a
   literatura atual na internet, cruza as duas e cita as fontes (material e página, ou link). Fica no histórico.
   **Memória**: a resposta que ela marca como *confiável* vira fonte das próximas perguntas parecidas (a IA consulta

@@ -258,3 +258,43 @@ button.cmp-row[aria-pressed="true"]{border-color:var(--accent);box-shadow:inset 
 .hm-dia.sel{background:var(--accent-soft)}
 .hm-vazio{display:block;width:22px;height:22px;border-radius:50%;border:1.5px dashed var(--line)}
 @media (max-width:420px){.hm-opc span{font-size:11px}.hm-tira .hm-face,.hm-vazio{width:18px;height:18px}}
+
+/* Diário do humor: o texto pode ficar só no celular dela */
+.hm-priv{display:flex;align-items:center;gap:8px;font-size:14px;font-weight:600}
+.hm-priv input{width:20px;height:20px;accent-color:var(--accent)}
+.hm-priv-aviso{margin:-4px 0 0}
+
+/* Questionário (escala que a psicóloga pediu): uma frase por vez */
+.esc{display:flex;flex-direction:column;gap:14px}
+.esc-barra{height:6px;border-radius:999px;background:var(--line);overflow:hidden}
+.esc-barra i{display:block;height:100%;background:var(--accent);border-radius:inherit;transition:width .25s}
+.esc-frase{font-size:21px;line-height:1.3;outline:none}
+.esc-ops{display:flex;flex-direction:column;gap:8px}
+.esc-op{display:flex;align-items:center;gap:12px;text-align:left;padding:12px 14px;border-radius:14px;border:1px solid var(--line);background:var(--surface);font-size:15px;line-height:1.3}
+.esc-op b{flex:none;display:grid;place-items:center;width:30px;height:30px;border-radius:50%;background:var(--accent-soft);color:var(--accent);font-family:var(--display)}
+.esc-op[aria-checked="true"]{border-color:var(--accent);background:var(--accent-soft);box-shadow:inset 0 0 0 1px var(--accent)}
+.esc-op[aria-checked="true"] b{background:var(--accent);color:var(--accent-ink)}
+.esc-fim{text-align:center;display:flex;flex-direction:column;gap:8px}
+.esc-fim .btns{justify-content:center}
+@media (prefers-reduced-motion:reduce){.esc-barra i{transition:none}}
+
+.hm-privado{margin:4px 0 0;font-style:italic}
+
+.esc-apoio{text-align:left;background:var(--accent-soft);border:1px solid var(--line);border-radius:12px;padding:10px 12px;font-size:15px}
+.esc-apoio p{margin:0}
+.esc-apoio a{color:var(--accent);font-weight:700}
+
+/* Exercícios e materiais */
+.ex-lista{display:flex;flex-direction:column;gap:10px}
+.ex-item{display:flex;flex-direction:column;gap:4px;text-align:left;border:1px solid var(--line);cursor:pointer;font:inherit;color:inherit}
+.ex-item b{font-family:var(--display);font-size:18px}
+.ex-item span{color:var(--muted);font-size:14px}
+.ex-item small{color:var(--accent);font-weight:700;font-size:13px}
+.ex p{margin:6px 0 0;line-height:1.5}
+.ex-form{display:flex;flex-direction:column;gap:12px}
+.ex-campo{display:flex;flex-direction:column;gap:4px;font-weight:600;font-size:14px}
+.ex-campo input[type=number]{max-width:120px}
+.ex-sim{display:flex;gap:8px}
+.ex-sim button{padding:8px 18px;border-radius:999px;border:1px solid var(--line);background:var(--surface);font-weight:700}
+.ex-sim button[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.ex-reg p{margin:6px 0 0;font-size:14px;white-space:pre-wrap}

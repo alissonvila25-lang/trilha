@@ -11,7 +11,11 @@ const hoje0=new Date();
 const A={sb:null,pacientes:[],ano:hoje0.getFullYear(),mes:hoje0.getMonth(),aba:"mes",horarios:{},excecoes:[],
   carregado:false,erro:false,semTabela:false,pedido:0,busy:false,sel:null,
   cfg:{},semCfg:false,gcal:null,gErro:null,gCarregando:false,gPedido:0,confirmaLink:false,
-  sugFora:new Set()}; // sugestões do Google que ela desmarcou (não cadastrar)
+  sugFora:new Set(), // sugestões do Google que ela desmarcou (não cadastrar)
+  fin:{lanc:[],modos:{}}, // Financeiro: para mostrar na sessão se está paga
+  bloq:[],semBloq:false,selBloq:null, // horários bloqueados (supervisão, almoço, folga…)
+  notas:{}, // "Para retomar": a última nota de cada paciente, buscada ao abrir a sessão
+  dono:null,secretaria:false,uid:null,equipe:null,equipeErro:false}; // secretária: trabalha na agenda da psicóloga (dono); a psicóloga cadastra a equipe
 const ICALJS="https://cdn.jsdelivr.net/npm/ical.js@1.5.0/build/ical.min.js";
 const funcao=()=>window.TRILHA_CONFIG.SUPABASE_URL+"/functions/v1/agenda";
 const linkSessoes=()=>A.cfg.feed_token?funcao()+"?t="+A.cfg.feed_token:"";
@@ -25,6 +29,8 @@ const nomeMes=()=>new Date(A.ano,A.mes,1).toLocaleDateString("pt-BR",{month:"lon
 const ddmm=k=>k.slice(8,10)+"/"+k.slice(5,7);
 const dias=(a,b)=>Math.round((T.keyDate(b)-T.keyDate(a))/864e5);
 const nomeDe=id=>{const p=A.pacientes.find(x=>x.id===id);return p?p.name:"";};
+const pacDe=id=>A.pacientes.find(x=>x.id===id)||null;
+const nomeMesDe=k=>T.keyDate(k).toLocaleDateString("pt-BR",{month:"long"});
 
 /* ---------- as contas ---------- */
 // as datas em que o horário fixo cai no mês (m de 0 a 11), a partir da primeira sessão
@@ -47,6 +53,28 @@ function sessoesDoMes(horarios,excecoes,ano,m){
   excecoes.filter(x=>x.tipo==="extra"&&no(x)).forEach(x=>out.push({patient_id:x.patient_id,data:x.data,hora:x.hora||"",tipo:"extra",id:x.id}));
   return out.sort((x,y)=>x.data<y.data?-1:x.data>y.data?1:x.hora<y.hora?-1:x.hora>y.hora?1:0);
 }
+// as sessões (sem as desmarcadas) de um horário entre duas datas, mês a mês
+function sessoesEntre(horario,excecoes,de,ate){
+  if(!de||!ate||de>ate)return [];
+  let a=Number(de.slice(0,4)),m=Number(de.slice(5,7))-1;const out=[];
+  for(let g=0;g<240&&key(a,m,1)<=ate;g++){
+    out.push(...sessoesDoMes(horario?{x:horario}:{},excecoes,a,m).filter(s=>!s.desmarcada&&s.data>=de&&s.data<=ate));
+    m++;if(m>11){m=0;a++;}
+  }
+  return out;
+}
+/* Pacotes: cada sessão, a partir da data do pacote, desconta do pacote mais antigo que ainda tem sessões.
+   Devolve os pacotes com quantas já foram usadas (até "ate") e cada sessão com o pacote dela (null = fora de pacote). */
+function usoPacotes(pacotes,horario,excecoes,ate){
+  const ps=(pacotes||[]).filter(p=>Number(p.sessoes)>0).map(p=>({...p,usadas:0})).sort((x,y)=>x.data<y.data?-1:x.data>y.data?1:String(x.id||"").localeCompare(String(y.id||"")));
+  if(!ps.length)return {pacotes:[],sessoes:[]};
+  const sessoes=sessoesEntre(horario,excecoes,ps[0].data,ate).map(s=>{
+    const p=ps.find(q=>q.data<=s.data&&q.usadas<Number(q.sessoes));
+    if(!p)return {...s,pacote:null};
+    p.usadas++;return {...s,pacote:p,n:p.usadas};
+  });
+  return {pacotes:ps,sessoes};
+}
 // quantas sessões a paciente tem no mês (para o Financeiro); null se ela não tem horário na agenda
 function contar(horario,excecoes,ano,m){
   if(!horario)return null;
@@ -68,7 +96,14 @@ async function carregar(){
     A.excecoes=ex.filter(x=>ativas.has(x.patient_id)).map(x=>({...x,hora:String(x.hora||"").slice(0,5)}));
     A.erro=false;A.semTabela=false;A.carregado=true;
     // a configuração do Google é à parte: banco sem a tabela ainda não impede a agenda
-    try{const c=await pedir(A.sb.from("agenda_config").select("feed_token,duracao,google_url"));A.cfg=c[0]||{};A.semCfg=false;}catch(_){A.cfg={};A.semCfg=true;}
+    // a secretária não usa o Google da psicóloga (o link e o endereço secreto são dela)
+    if(A.secretaria){A.cfg={};A.semCfg=false;}
+    else try{const c=await pedir(A.sb.from("agenda_config").select("feed_token,duracao,google_url"));A.cfg=c[0]||{};A.semCfg=false;}catch(_){A.cfg={};A.semCfg=true;}
+    try{const b=await pedir(A.sb.from("agenda_bloqueios").select("id,data,hora_ini,hora_fim,motivo,semanal"));A.bloq=b.map(x=>({...x,hora_ini:String(x.hora_ini||"").slice(0,5),hora_fim:String(x.hora_fim||"").slice(0,5)}));A.semBloq=false;}catch(_){A.bloq=[];A.semBloq=true;}
+    try{
+      const [ls,ms]=await Promise.all([pedir(A.sb.from("fin_lancamentos").select("id,patient_id,tipo,data,pago_em,sessoes").neq("tipo","despesa")),pedir(A.sb.from("fin_pacientes").select("patient_id,modo"))]);
+      A.fin={lanc:ls,modos:Object.fromEntries(ms.map(m=>[m.patient_id,m.modo]))};
+    }catch(_){A.fin={lanc:[],modos:{}};}
     if(pedido!==A.pedido)return;
     if(A.cfg.google_url&&!A.gcal&&!A.gCarregando)lerGoogle();
   }catch(e){
@@ -198,11 +233,92 @@ function sugestoesHTML(lista){
     '<div class="btns"><button class="btn cx-small" data-ag="sug-ok"'+(lista.every(x=>A.sugFora.has(x.patient_id))?" disabled":"")+'>Cadastrar os horários marcados</button></div></div>';
 }
 
+/* ---------- pagamento da sessão (vem do Financeiro) ---------- */
+// por sessão: o lançamento da sessão (ou da falta cobrada) daquele dia; por mês: a mensalidade do mês
+function pagamento(s){
+  const modo=A.fin.modos[s.patient_id]||"sessao",mes=s.data.slice(0,7);
+  if(modo==="pacote"){
+    const pk=A.fin.lanc.filter(x=>x.patient_id===s.patient_id&&x.tipo==="pacote");
+    if(!pk.length)return {st:"",txt:"Paga por pacote: nenhum pacote lançado no Financeiro"};
+    const u=usoPacotes(pk,A.horarios[s.patient_id],A.excecoes.filter(e=>e.patient_id===s.patient_id),s.data);
+    if(s.data<u.pacotes[0].data)return {st:"",txt:"Antes do primeiro pacote lançado"};
+    const z=u.sessoes.find(x=>x.data===s.data&&x.tipo===s.tipo);
+    if(!z||!z.pacote)return {st:"",txt:"Fora de pacote: o pacote acabou. Lance um novo no Financeiro"};
+    const p=z.pacote;
+    return {st:p.pago_em?"pago":"receber",txt:"Pacote de "+ddmm(p.data)+": sessão "+z.n+" de "+p.sessoes+(p.pago_em?" · pago em "+ddmm(p.pago_em):" · a receber")};
+  }
+  if(modo==="sessao"){
+    const l=A.fin.lanc.find(x=>x.patient_id===s.patient_id&&x.data===s.data&&(x.tipo==="sessao"||x.tipo==="falta"));
+    return l?{st:l.pago_em?"pago":"receber",txt:l.pago_em?"Sessão paga em "+ddmm(l.pago_em):"Sessão lançada, a receber"}:{st:"",txt:"Sessão ainda não lançada no Financeiro"};
+  }
+  const l=A.fin.lanc.find(x=>x.patient_id===s.patient_id&&x.tipo==="mensalidade"&&String(x.data).slice(0,7)===mes);
+  const doMes=sessoesDoMes({x:A.horarios[s.patient_id]||{}},A.excecoes.filter(e=>e.patient_id===s.patient_id),Number(mes.slice(0,4)),Number(mes.slice(5,7))-1).filter(z=>!z.desmarcada);
+  const i=doMes.findIndex(z=>z.data===s.data&&z.tipo===s.tipo),pos=i>=0?" · sessão "+(i+1)+" de "+doMes.length+" do mês":"";
+  return l?{st:l.pago_em?"pago":"receber",txt:"Mensalidade de "+nomeMesDe(s.data)+(l.pago_em?" paga em "+ddmm(l.pago_em):" a receber")+pos}:{st:"",txt:"Mensalidade de "+nomeMesDe(s.data)+" ainda não lançada"+pos};
+}
+/* ---------- pedir confirmação pelo WhatsApp: abre a conversa com a mensagem pronta (não envia sozinho) ---------- */
+function waConfirmar(s){
+  const p=pacDe(s.patient_id),nome=(p&&p.name||"").trim().split(/\s+/)[0]||"",hoje=T.todayKey();
+  const quando=s.data===hoje?"hoje":s.data===T.shiftKey(hoje,1)?"amanhã":"na "+SEMANA[T.keyDate(s.data).getDay()].toLowerCase()+", dia "+ddmm(s.data);
+  const txt="Oi"+(nome?", "+nome:"")+"! Passando para confirmar nossa sessão "+quando+(s.hora?", às "+s.hora:"")+". Pode ser?";
+  let tel=String(p&&p.telefone||"").replace(/\D/g,"");if(tel.length===10||tel.length===11)tel="55"+tel;
+  return "https://wa.me/"+(tel||"")+"?text="+encodeURIComponent(txt);
+}
+/* ---------- horários bloqueados ---------- */
+const bloqDoDia=k=>A.bloq.filter(b=>b.data===k||(b.semanal&&k>b.data&&dias(b.data,k)%7===0)).sort((a,b)=>(a.hora_ini||"").localeCompare(b.hora_ini||""));
+const bloqHora=b=>b.hora_ini?(b.hora_ini+(b.hora_fim?"–"+b.hora_fim:"")):"dia todo";
+function bloqChip(b,k){
+  const sel=A.selBloq&&A.selBloq.id===b.id&&A.selBloq.data===k;
+  return '<button class="ag-bloq" data-ag="bloq-sel" data-id="'+esc(b.id)+'" data-d="'+k+'" aria-pressed="'+!!sel+'"><span class="ag-hora">'+esc(bloqHora(b))+'</span> '+esc(b.motivo||"Bloqueado")+'</button>';
+}
+/* ---------- para retomar: o que ficou da última nota (busca ao abrir a sessão) ---------- */
+async function carregaNota(pid){
+  if(A.notas[pid])return;A.notas[pid]={status:"carregando"};
+  let r;try{r=await A.sb.from("case_notes").select("data").eq("patient_id",pid);}catch(e){r={error:e};}
+  if(r.error){A.notas[pid]={status:"erro"};pintar();return;}
+  const itens=((((r.data||[])[0]||{}).data||{}).notas||{}).itens;
+  A.notas[pid]={status:"ok",itens:Array.isArray(itens)?itens.filter(n=>n&&typeof n==="object"):[]};pintar();
+}
+function retomarHTML(s){
+  if(A.secretaria)return ""; // as notas são só da psicóloga
+  const n=A.notas[s.patient_id];
+  if(!n||n.status==="carregando")return '<p class="hint ag-retomar">Buscando a última nota…</p>';
+  if(n.status==="erro")return "";
+  const str=x=>String(x==null?"":x).trim();
+  // a última nota antes desta sessão (com data); a que tiver "para a próxima" vale mais
+  const ant=n.itens.filter(x=>str(x.data)&&x.data<s.data).sort((a,b)=>b.data.localeCompare(a.data))[0];
+  if(!ant)return '<p class="hint ag-retomar">Nenhuma nota de sessão anterior.</p>';
+  const prox=str(ant.proxima),txt=str(ant.texto),curto=t=>t.length>280?t.slice(0,280).replace(/\s+\S*$/,"")+"…":t;
+  return '<div class="ag-retomar"><b>Para retomar</b> <span class="muted">· nota de '+ddmm(ant.data)+'</span>'+
+    (prox?'<p data-pv><span class="muted">Ficou para esta sessão:</span> '+esc(curto(prox))+'</p>':'')+
+    (txt?'<p data-pv'+(prox?' class="muted"':'')+'>'+esc(curto(txt))+'</p>':'')+(prox||txt?'':'<p class="hint">A nota está vazia.</p>')+'</div>';
+}
+
+/* ---------- Secretária: a psicóloga cadastra o e-mail; quem administra o Organizer cria a conta ---------- */
+async function carregaEquipe(){
+  try{
+    if(!A.uid){const {data}=await A.sb.auth.getUser();A.uid=data&&data.user&&data.user.id||null;}
+    const r=await pedir(A.sb.from("equipe").select("owner,email,created_at"));
+    A.equipe=r.filter(x=>x.owner===A.uid);A.equipeErro=false;
+  }catch(e){A.equipe=[];A.equipeErro=e&&(e.code==="42P01"||e.code==="PGRST205"||/equipe|schema cache|does not exist/.test(e.message||""))?"tabela":"rede";}
+  pintar();
+}
+function equipeHTML(){
+  if(A.equipe===null){carregaEquipe();return '<p class="hint">Carregando…</p>';}
+  if(A.equipeErro==="tabela")return '<p class="hint">Falta preparar o banco de dados: rode o arquivo supabase/schema.sql no SQL Editor do Supabase e abra esta tela de novo.</p>';
+  return '<p class="hint">A secretária entra com o e-mail dela e vê <b>só a Agenda e o Financeiro</b>: nomes e celular das pacientes, horários, bloqueios e pagamentos. Ela <b>nunca</b> vê a ficha, as notas, o prontuário, as escalas nem o que a paciente registra no app.</p>'+
+    (A.equipe.length?'<ul class="ag-equipe">'+A.equipe.map(x=>'<li><span>'+esc(x.email)+'</span><button class="btn ghost cx-small" data-ag="equipe-tirar" data-arg="'+esc(x.email)+'">Tirar o acesso</button></li>').join("")+'</ul>':'<p class="hint">Nenhuma secretária cadastrada.</p>')+
+    '<form class="fin-form" id="ag-form-equipe"><h4>Cadastrar secretária</h4><div class="fin-campos"><label class="fin-largo">E-mail dela<input type="email" id="ag-eq-email" required maxlength="254" autocomplete="off" placeholder="nome@exemplo.com"></label></div>'+
+    '<p class="hint">Depois de cadastrar, peça ao suporte do Organizer para criar o acesso dela com este mesmo e-mail. Tirar o acesso vale na hora.</p>'+
+    '<div class="btns"><button class="btn" type="submit">Cadastrar</button></div></form>';
+}
+
 /* ---------- tela ---------- */
 function chipHTML(s){
-  const nome=nomeDe(s.patient_id),sel=A.sel&&A.sel.patient_id===s.patient_id&&A.sel.data===s.data&&A.sel.tipo===s.tipo;
+  const nome=nomeDe(s.patient_id),sel=A.sel&&A.sel.patient_id===s.patient_id&&A.sel.data===s.data&&A.sel.tipo===s.tipo,pg=pagamento(s);
   return '<button class="ag-sessao'+(s.desmarcada?" desmarcada":"")+(s.tipo==="extra"?" extra":"")+'" data-ag="sel" data-p="'+esc(s.patient_id)+'" data-d="'+s.data+'" data-t="'+s.tipo+'" aria-pressed="'+!!sel+'">'+
-    (s.hora?'<span class="ag-hora">'+esc(s.hora)+'</span> ':'')+'<span data-pv>'+esc(nome)+'</span>'+(s.noGoogle?'<span class="ag-g-tem" title="Também está na sua agenda do Google">G</span>':'')+'</button>';
+    (s.hora?'<span class="ag-hora">'+esc(s.hora)+'</span> ':'')+'<span data-pv>'+esc(nome)+'</span>'+(s.noGoogle?'<span class="ag-g-tem" title="Também está na sua agenda do Google">G</span>':'')+
+    (!s.desmarcada&&pg.st?'<span class="ag-pg '+pg.st+'" title="'+esc(pg.txt)+'"><span class="sr-txt">'+(pg.st==="pago"?"paga":"a receber")+'</span></span>':'')+'</button>';
 }
 function mesHTML(){
   const ss=sessoesDoMes(A.horarios,A.excecoes,A.ano,A.mes),ini=new Date(A.ano,A.mes,1).getDay(),ult=new Date(A.ano,A.mes+1,0).getDate(),hoje=T.todayKey();
@@ -215,23 +331,43 @@ function mesHTML(){
   for(let i=0;i<ini;i++)cel+='<div class="ag-dia vazio" aria-hidden="true"></div>';
   for(let d=1;d<=ult;d++){
     const k=key(A.ano,A.mes,d),lista=porDia[k]||[],gs=gDia[k]||[];
-    cel+='<div class="ag-dia'+(k===hoje?" hoje":"")+(lista.length||gs.length?"":" sem")+'"><span class="ag-num">'+d+'<span class="ag-sem"> · '+SEMANA[new Date(A.ano,A.mes,d).getDay()]+'</span></span>'+lista.map(chipHTML).join("")+
+    const bl=bloqDoDia(k);
+    cel+='<div class="ag-dia'+(k===hoje?" hoje":"")+(lista.length||gs.length||bl.length?"":" sem")+'"><span class="ag-num">'+d+'<span class="ag-sem"> · '+SEMANA[new Date(A.ano,A.mes,d).getDay()]+'</span></span>'+bl.map(b=>bloqChip(b,k)).join("")+lista.map(chipHTML).join("")+
       gs.map(g=>'<span class="ag-google'+(g.pid?" pac":"")+'"'+(g.pid?' title="Sessão só na agenda do Google"':'')+'>'+(g.hora?'<span class="ag-hora">'+esc(g.hora)+'</span> ':'')+'<span data-pv>'+esc(g.titulo)+'</span></span>').join("")+'</div>';
   }
   return (Object.keys(A.horarios).length||A.excecoes.length?'<p class="hint">'+(n===1?"1 sessão":n+" sessões")+' em '+nomeMes()+'. Toque numa sessão para desmarcar.</p>'
       :'<div class="fin-aviso"><span>Cadastre o horário de cada paciente para as sessões aparecerem aqui.</span><button class="btn cx-small" data-ag="aba" data-arg="horarios">Cadastrar horários</button></div>')+
     (A.cfg.google_url?'<p class="hint ag-g-status">'+(A.gCarregando?'Lendo a sua agenda do Google…':A.gErro?esc(A.gErro)+' <button class="linkish" data-ag="g-ler">Tentar de novo</button>':'<span class="ag-g-leg"></span> Em cinza, os compromissos da sua agenda do Google.'+(juntas?' As sessões que também estão lá têm a marca <span class="ag-g-tem">G</span> e aparecem uma vez só.':'')+' <button class="linkish" data-ag="g-ler">Atualizar</button>')+'</p>':'')+
     (sug.length?'<div class="fin-aviso"><span>Achei na sua agenda do Google o horário de '+(sug.length===1?'1 paciente que ainda não está':sug.length+' pacientes que ainda não estão')+' nos Horários fixos.</span><button class="btn cx-small" data-ag="aba" data-arg="horarios">Ver e cadastrar</button></div>':'')+
-    selHTML()+
-    '<div class="ag-grade"><div class="ag-cab" aria-hidden="true">'+SEMANA.map(x=>'<span>'+x.slice(0,3)+'</span>').join("")+'</div><div class="ag-dias">'+cel+'</div></div>'+extraHTML();
+    selHTML()+bloqSelHTML()+
+    (Object.keys(A.horarios).length||A.excecoes.length?'<p class="hint ag-leg"><span class="ag-pg pago"></span> paga <span class="ag-pg receber"></span> a receber (do Financeiro)'+(A.bloq.length?' <span class="ag-bloq-leg"></span> horário bloqueado':'')+'</p>':'')+
+    '<div class="ag-grade"><div class="ag-cab" aria-hidden="true">'+SEMANA.map(x=>'<span>'+x.slice(0,3)+'</span>').join("")+'</div><div class="ag-dias">'+cel+'</div></div>'+extraHTML()+bloqFormHTML();
 }
 function selHTML(){
   const s=A.sel;if(!s)return "";
   const titulo='<b data-pv>'+esc(nomeDe(s.patient_id))+'</b> · '+ddmm(s.data)+(s.hora?' às '+esc(s.hora):'');
   const ex=s.tipo==="extra"?A.excecoes.find(x=>x.id===s.id):A.excecoes.find(x=>x.tipo==="desmarcada"&&x.patient_id===s.patient_id&&x.data===s.data);
-  return '<div class="ag-sel"><span>'+titulo+(s.tipo==="extra"?' <span class="muted">· sessão extra</span>':ex?' <span class="muted">· desmarcada</span>':'')+'</span><span class="btns">'+
+  const p=pacDe(s.patient_id),futura=!ex&&s.data>=T.todayKey(),pg=pagamento(s);
+  return '<div class="ag-sel ag-sel-sessao"><div class="ag-sel-topo"><span>'+titulo+(s.tipo==="extra"?' <span class="muted">· sessão extra</span>':ex?' <span class="muted">· desmarcada</span>':'')+'</span></div>'+
+    (ex?'':'<p class="hint ag-pg-txt">'+(pg.st?'<span class="ag-pg '+pg.st+'"></span> ':'')+esc(pg.txt)+'</p>'+retomarHTML(s))+
+    '<span class="btns">'+(futura?'<a class="btn cx-small" href="'+esc(waConfirmar(s))+'" target="_blank" rel="noopener">Pedir confirmação no WhatsApp</a>':'')+
     (s.tipo==="extra"?'<button class="btn ghost cx-small" data-ag="apagar-extra">Tirar a sessão extra</button>':ex?'<button class="btn ghost cx-small" data-ag="remarcar">Voltar a marcar</button>':'<button class="btn ghost cx-small" data-ag="desmarcar">Desmarcar esta sessão</button>')+
-    '<button class="btn ghost cx-small" data-ag="fechar">Fechar</button></span></div>';
+    '<button class="btn ghost cx-small" data-ag="fechar">Fechar</button></span>'+
+    (futura&&!(p&&p.telefone)?'<p class="hint">Sem celular cadastrado: o WhatsApp abre para você escolher o contato. Dá para cadastrar na aba Paciente.</p>':'')+'</div>';
+}
+function bloqSelHTML(){
+  const s=A.selBloq;if(!s)return "";const b=A.bloq.find(x=>x.id===s.id);if(!b)return "";
+  return '<div class="ag-sel"><span><b>'+esc(b.motivo||"Horário bloqueado")+'</b> · '+(b.semanal?SEMANA[T.keyDate(b.data).getDay()].toLowerCase()+'s, desde '+ddmm(b.data):ddmm(b.data))+' · '+esc(bloqHora(b))+'</span><span class="btns">'+
+    '<button class="btn ghost cx-small" data-ag="bloq-tirar">'+(b.semanal?"Tirar o bloqueio (todas as semanas)":"Tirar o bloqueio")+'</button><button class="btn ghost cx-small" data-ag="fechar">Fechar</button></span></div>';
+}
+function bloqFormHTML(){
+  if(A.semBloq)return '<p class="hint">Para bloquear horários, rode de novo o arquivo supabase/schema.sql no SQL Editor do Supabase.</p>';
+  return '<form class="fin-form" id="ag-form-bloq"><h4>Bloquear horário</h4><div class="fin-campos">'+
+    '<label>Data<input type="date" id="ag-bl-data" required></label><label>De<input type="time" id="ag-bl-ini"></label><label>Até<input type="time" id="ag-bl-fim"></label>'+
+    '<label>Motivo<input type="text" id="ag-bl-motivo" maxlength="60" placeholder="Supervisão, almoço, folga…"></label></div>'+
+    '<label class="ag-bl-semanal"><input type="checkbox" id="ag-bl-semanal"> Repetir toda semana</label>'+
+    '<p class="hint">Sem horário, bloqueia o dia todo. Fica só aqui: não vai para o Google nem para o app.</p>'+
+    '<div class="btns"><button class="btn" type="submit">Bloquear</button></div></form>';
 }
 function extraHTML(){
   if(!A.pacientes.length)return "";
@@ -285,8 +421,8 @@ function conteudo(){
   if(!A.carregado)return '<section class="panel"><h3>Agenda</h3><p class="hint">Carregando…</p></section>';
   return '<section class="panel"><div class="fin-topo"><h3>Agenda</h3>'+
       (A.aba==="mes"?'<div class="fin-nav"><button class="btn ghost cx-small" data-ag="mes" data-arg="-1" aria-label="Mês anterior">‹</button><b aria-live="polite">'+nomeMes()+' de '+A.ano+'</b><button class="btn ghost cx-small" data-ag="mes" data-arg="1" aria-label="Próximo mês">›</button></div>':'')+'</div>'+
-    '<div class="tabs" role="tablist">'+[["mes","Calendário"],["horarios","Horários fixos"],["google","Google Agenda"]].map(([k,l])=>'<button class="tab" role="tab" data-ag="aba" data-arg="'+k+'" aria-selected="'+(A.aba===k)+'">'+l+'</button>').join("")+'</div>'+
-    (A.aba==="horarios"?horariosHTML():A.aba==="google"?googleHTML():mesHTML())+'</section>';
+    '<div class="tabs" role="tablist">'+[["mes","Calendário"],["horarios","Horários fixos"],...(A.secretaria?[]:[["google","Google Agenda"],["equipe","Secretária"]])].map(([k,l])=>'<button class="tab" role="tab" data-ag="aba" data-arg="'+k+'" aria-selected="'+(A.aba===k)+'">'+l+'</button>').join("")+'</div>'+
+    (A.aba==="horarios"?horariosHTML():A.aba==="google"&&!A.secretaria?googleHTML():A.aba==="equipe"&&!A.secretaria?equipeHTML():mesHTML())+'</section>';
 }
 function pintar(){const el=document.getElementById("ag-root");if(el)el.innerHTML=conteudo();}
 
@@ -294,9 +430,16 @@ function pintar(){const el=document.getElementById("ag-root");if(el)el.innerHTML
 document.addEventListener("click",async e=>{
   const b=e.target.closest("[data-ag]");if(!b||A.busy)return;
   const act=b.dataset.ag,arg=b.dataset.arg;
-  if(act==="mes"){const d=new Date(A.ano,A.mes+Number(arg),1);A.ano=d.getFullYear();A.mes=d.getMonth();A.sel=null;pintar();return;}
+  if(act==="mes"){const d=new Date(A.ano,A.mes+Number(arg),1);A.ano=d.getFullYear();A.mes=d.getMonth();A.sel=null;A.selBloq=null;pintar();return;}
   if(act==="aba"){A.aba=arg;A.sel=null;pintar();return;}
-  if(act==="fechar"){A.sel=null;pintar();return;}
+  if(act==="fechar"){A.sel=null;A.selBloq=null;pintar();return;}
+  if(act==="equipe-tirar"&&!A.secretaria){
+    let error;try{({error}=await A.sb.from("equipe").delete().eq("owner",A.uid).eq("email",arg));}catch(x){error=x;}
+    if(error){T.toast("Não consegui tirar o acesso. Confira a internet.");return;}
+    T.toast("Acesso retirado.");A.equipe=null;pintar();return;
+  }
+  if(act==="bloq-sel"){const id=b.dataset.id,d=b.dataset.d;A.sel=null;A.selBloq=A.selBloq&&A.selBloq.id===id&&A.selBloq.data===d?null:{id,data:d};pintar();return;}
+  if(act==="bloq-tirar"&&A.selBloq){const id=A.selBloq.id;A.selBloq=null;await gravar(A.sb.from("agenda_bloqueios").delete().eq("id",id),"Bloqueio retirado");return;}
   if(act==="g-ler"){A.gcal=null;lerGoogle();return;}
   if(act==="g-criar"||act==="g-novo-sim"){A.confirmaLink=false;await gravarCfg({feed_token:novoCodigo()},act==="g-criar"?"Link criado. Agora cole no Google Agenda.":"Link novo criado. Troque no Google Agenda: o antigo parou de funcionar.");return;}
   if(act==="g-novo"){A.confirmaLink=true;pintar();return;}
@@ -311,7 +454,7 @@ document.addEventListener("click",async e=>{
   }
   if(act==="sel"){
     const s=sessoesDoMes(A.horarios,A.excecoes,A.ano,A.mes).find(x=>x.patient_id===b.dataset.p&&x.data===b.dataset.d&&x.tipo===b.dataset.t);
-    A.sel=s||null;pintar();return;
+    A.sel=s||null;A.selBloq=null;if(s&&!A.secretaria)carregaNota(s.patient_id);pintar();return;
   }
   const s=A.sel;
   if(act==="desmarcar"&&s){A.sel=null;await gravar(A.sb.from("agenda_excecoes").insert({patient_id:s.patient_id,data:s.data,tipo:"desmarcada"}),"Sessão desmarcada");return;}
@@ -347,6 +490,23 @@ document.addEventListener("submit",async e=>{
     if(await gravarCfg({google_url:u},"Endereço salvo. Lendo a sua agenda do Google…")){A.gcal=null;lerGoogle();}
     return;
   }
+  if(e.target.id==="ag-form-equipe"){
+    e.preventDefault();if(A.busy||A.secretaria)return;
+    const email=document.getElementById("ag-eq-email").value.trim().toLowerCase();
+    if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)){T.toast("Confira o e-mail.");return;}
+    if((A.equipe||[]).some(x=>x.email===email)){T.toast("Esse e-mail já está cadastrado.");return;}
+    let error;try{({error}=await A.sb.from("equipe").insert({email}));}catch(x){error=x;}
+    if(error){T.toast("Não consegui cadastrar. Confira a internet e tente de novo.");return;}
+    T.toast("Cadastrada. Agora peça ao suporte para criar o acesso dela.");A.equipe=null;pintar();return;
+  }
+  if(e.target.id==="ag-form-bloq"){
+    e.preventDefault();if(A.busy)return;
+    const v=id=>document.getElementById(id).value,ini=v("ag-bl-ini"),fim=v("ag-bl-fim");
+    if(fim&&!ini){T.toast("Coloque também a hora em que o bloqueio começa.");return;}
+    if(ini&&fim&&fim<=ini){T.toast("A hora final precisa ser depois da inicial.");return;}
+    await gravar(A.sb.from("agenda_bloqueios").insert({...(A.dono?{owner:A.dono}:{}),data:v("ag-bl-data"),hora_ini:ini||null,hora_fim:fim||null,motivo:v("ag-bl-motivo").trim().slice(0,60),semanal:document.getElementById("ag-bl-semanal").checked}),"Horário bloqueado");
+    return;
+  }
   if(e.target.id!=="ag-form-extra")return;
   e.preventDefault();if(A.busy)return;
   const v=id=>document.getElementById(id).value;
@@ -363,9 +523,10 @@ document.addEventListener("change",async e=>{
 });
 
 window.TrilhaAgenda={
-  contar,sessoesDoMes,datasFixas,casaPaciente,
+  contar,sessoesDoMes,datasFixas,casaPaciente,sessoesEntre,usoPacotes,
   html(){return '<div id="ag-root" style="display:flex;flex-direction:column;gap:18px">'+conteudo()+'</div>';},
   // o que já veio do Google fica guardado ao voltar para a tela (Atualizar busca de novo)
-  mount(ctx){A.sb=ctx.sb;A.pacientes=ctx.pacientes;A.sel=null;A.confirmaLink=false;carregar();}
+  mount(ctx){A.sb=ctx.sb;A.pacientes=ctx.pacientes;A.sel=null;A.selBloq=null;A.notas={};A.confirmaLink=false;A.equipe=null;
+    A.dono=ctx.dono||null;A.secretaria=!!ctx.secretaria;if(A.secretaria&&(A.aba==="google"||A.aba==="equipe"))A.aba="mes";carregar();}
 };
 })();
