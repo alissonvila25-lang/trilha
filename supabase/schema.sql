@@ -610,6 +610,39 @@ begin
 end;
 $$;
 
+-- Biblioteca no app da paciente: a Edge Function "material-paciente" (com a chave de serviço) pergunta aqui se o material
+-- está liberado para o código do link (config.materiais) e é da mesma psicóloga; recebe o caminho do arquivo e gera um link
+-- que vale 10 minutos. Ninguém mais chama esta função: nem o app, nem o painel.
+create or replace function public.patient_material(p_token text, p_doc uuid)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  v_owner uuid;
+  v_cfg jsonb;
+  v_doc record;
+begin
+  select owner, config into v_owner, v_cfg from public.patients where token = upper(p_token);
+  if v_owner is null then
+    return null;
+  end if;
+  if jsonb_typeof(v_cfg->'materiais') is distinct from 'array'
+     or not exists (select 1 from jsonb_array_elements(v_cfg->'materiais') e where e->>'id' = p_doc::text) then
+    return null;
+  end if;
+  select path, mime, title into v_doc from public.library_docs where id = p_doc and owner = v_owner;
+  if not found then
+    return null;
+  end if;
+  return jsonb_build_object('path', v_doc.path, 'mime', v_doc.mime, 'title', v_doc.title);
+end;
+$$;
+revoke all on function public.patient_material(text, uuid) from public, anon, authenticated;
+grant execute on function public.patient_material(text, uuid) to service_role;
+
 -- o schema "storage" só existe no Supabase de verdade (o banco de teste local não tem)
 do $$ begin
   if exists (select 1 from pg_namespace where nspname = 'storage') then

@@ -13,7 +13,7 @@ const RECURSO_INFO={
   ativacao:"Atividades com pontos e reforçadores no app dela, com a avaliação de Realidade e a evolução.",
   humor:"Ela registra no app como se sentiu no dia (carinha, emoções e um texto). Você vê o mês e compara.",
   escalas:"Questionários padronizados (DASS-21, PHQ-9, GAD-7, SAST) que você libera no app dela ou aplica na sessão, com a pontuação e a evolução.",
-  exercicios:"Exercícios e leituras que você libera no app dela (registro de pensamentos, respiração, atividades que fazem bem e outros). O que ela registra volta para cá.",
+  exercicios:"Exercícios e leituras que você libera no app dela (registro de pensamentos, respiração, atividades que fazem bem e outros), e materiais da sua Biblioteca. O que ela registra volta para cá.",
   modelo:"Psicoeducação do modelo cognitivo: situação, pensamento automático, emoção e comportamento, num diagrama para preencher com ela.",
   tarefa:"Escada de exposição gradual, do degrau mais fácil ao mais difícil.",
   vida:"Eventos marcantes da infância, adolescência e vida adulta.",
@@ -232,7 +232,7 @@ function progress(d,k){
   if(k==="notas"){const n=d.notas.itens.length;return n?n+" nota"+(n>1?"s":""):"nenhuma nota";}
   if(k==="supervisao"){const n=d.supervisao.itens.length;return n?n+(n>1?" supervisões":" supervisão"):"nenhuma";}
   if(k==="modelo"){const n=d.modelo.itens.length;return n?n+(n>1?" exemplos":" exemplo"):"vazio";}
-  if(k==="exercicios"){const n=exLiberados().length;return n?n+(n>1?" liberados":" liberado"):"";}
+  if(k==="exercicios"){const n=exLiberados().length+matLiberados().length;return n?n+(n>1?" liberados":" liberado"):"";}
   if(k==="escalas"){const e=C.esc[C.pid],n=e&&e.rows?e.rows.length:0,ped=esPedidas().length;return n?n+(n>1?" respostas":" resposta"):ped?"pedida no app":"";}
   if(k==="tarefa"){const g=d.tarefa.degraus.filter(x=>str(x.texto)),f=g.filter(x=>x.feito).length;return g.length?g.length+" degrau"+(g.length>1?"s":"")+(f?" · "+f+" feito"+(f>1?"s":""):""):"vazia";}
   if(k==="ativacao")return C.ctx&&C.ctx.ativacao?C.ctx.ativacao.progress():"";
@@ -2034,7 +2034,7 @@ function temConteudo(d,k){
   if(k==="humor")return !!cfg.humor||!!(C.ctx&&C.ctx.humor&&C.ctx.humor.progress());
   if(k==="escalas")return arr(cfg.escalas).length>0||!!(C.esc[C.pid]&&C.esc[C.pid].rows&&C.esc[C.pid].rows.length);
   if(k==="modelo")return d.modelo.itens.length>0;
-  if(k==="exercicios")return exLiberados().length>0;
+  if(k==="exercicios")return exLiberados().length>0||matLiberados().length>0;
   if(k==="tarefa")return !!str(d.tarefa.titulo)||d.tarefa.degraus.some(x=>str(x.texto));
   if(k==="vida")return !!str(d.vida.historia)||FASES_VIDA.some(([f])=>d.vida[f].length);
   if(k==="valores"){const sc=scoresOf(d.valores.atual);return d.valores.medicoes.length>0||DOMINIOS.some(([x])=>sc[x].imp!=null||sc[x].suc!=null);}
@@ -2080,6 +2080,18 @@ function mcDiagrama(it,p){
     '<ol class="mc-pilha" aria-hidden="true">'+MC_CAMPOS.map(c=>'<li><span class="mc-rot">'+esc(c[1])+'</span><span class="mc-txt" data-mc-view="'+p+'.'+c[0]+'">'+esc(str(it[c[0]]))+'</span></li>').join("")+
     '<li class="mc-volta">↺ O comportamento e a reação do corpo voltam a alimentar a emoção, o pensamento e a própria situação.</li></ol>';
 }
+// Modelo cognitivo no app dela: cópia do texto (config.modelo); se você mudou o exemplo depois, dá para atualizar
+const mcNoApp=()=>{const m=C.ctx&&C.ctx.patient&&C.ctx.patient.config.modelo;return m&&Array.isArray(m.itens)?m.itens:[];};
+const mcCopia=x=>{const o={id:x.id,titulo:str(x.titulo),data:str(x.data)};T.MODELO_CAMPOS.forEach(([k])=>{o[k]=str(x[k]);});return o;};
+const mcIgual=(a,b)=>!!a&&!!b&&["titulo","data",...T.MODELO_CAMPOS.map(c=>c[0])].every(k=>str(a[k])===str(b[k]));
+function mcAppHTML(x){
+  const no=mcNoApp().find(i=>i.id===x.id),vazio=!T.MODELO_CAMPOS.some(([k])=>str(x[k]));
+  if(!no)return '<div class="btns cx-noprint mc-app"><button class="btn ghost cx-small" data-cx="mc-app" data-arg="'+esc(x.id)+':add"'+(vazio?" disabled":"")+'>Mandar para o app dela</button>'+(vazio?'<span class="hint">Preencha pelo menos uma caixa.</span>':'')+'</div>';
+  const igual=mcIgual(no,mcCopia(x));
+  return '<div class="btns cx-noprint mc-app"><span class="hint">'+(igual?'No app dela.':'No app dela, mas você mudou depois.')+'</span>'+
+    (igual?'':'<button class="btn cx-small" data-cx="mc-app" data-arg="'+esc(x.id)+':upd">Atualizar no app</button>')+
+    '<button class="btn ghost cx-small" data-cx="mc-app" data-arg="'+esc(x.id)+':del">Tirar do app</button></div>';
+}
 function modeloHTML(){
   const d=D(),its=d.modelo.itens.map((x,i)=>({x,i})).reverse();
   if(C.printAll)return its.map(({x,i})=>'<div class="mc-print"><h3>'+esc(str(x.titulo)||"Modelo cognitivo")+(x.data?' <small>'+fmtDate(x.data)+'</small>':'')+'</h3>'+mcDiagrama(x,"modelo.itens."+i)+'</div>').join("")||'<p class="hint">Nenhum exemplo.</p>';
@@ -2087,13 +2099,32 @@ function modeloHTML(){
     '<div class="btns cx-noprint"><button class="btn" data-cx="mc-novo">+ Novo exemplo</button></div>'+
     its.map(({x,i})=>{const p="modelo.itens."+i;
       return '<div class="panel cx-sessao mc" id="mc-'+esc(x.id)+'"><div class="cx-meta-head">'+inp(p+".titulo","text","Nome do exemplo (ex.: reunião no trabalho)",' maxlength="80" class="cx-grow" aria-label="Nome do exemplo"')+
-        inp(p+".data","date","",' aria-label="Data" style="width:auto"')+delBtn(p,"Apagar exemplo")+'</div>'+mcDiagrama(x,p)+
+        inp(p+".data","date","",' aria-label="Data" style="width:auto"')+delBtn(p,"Apagar exemplo")+'</div>'+mcAppHTML(x)+mcDiagrama(x,p)+
         '<div class="mc-campos">'+MC_CAMPOS.map(([k,l,h])=>field(l,ta(p+"."+k,h,2))).join("")+'</div></div>';
     }).join("")+(its.length?'':'<div class="panel"><p class="hint">Nenhum exemplo ainda.</p></div>');
 }
 
 /* ---------- Exercícios e materiais: liberar no app de cada paciente e ver o que ela registrou ---------- */
 const exLiberados=()=>arr(C.ctx&&C.ctx.patient&&C.ctx.patient.config.exercicios);
+const matLiberados=()=>arr(C.ctx&&C.ctx.patient&&C.ctx.patient.config.materiais);
+// a lista da Biblioteca (da conta, não da paciente): carrega uma vez
+async function libCarregar(){
+  if(C.lib&&C.lib.status!=="erro")return;C.lib={status:"carregando",rows:[]};
+  let r;try{r=await C.ctx.sb.from("library_docs").select("id,title,mime,created_at").order("created_at",{ascending:false});}catch(e){r={error:e};}
+  C.lib=r.error?{status:"erro",rows:[]}:{status:"ok",rows:r.data||[]};
+  if(C.sec==="exercicios")render();
+}
+function matHTML(){
+  if(!C.lib){setTimeout(libCarregar,0);return '<p class="hint">Carregando a Biblioteca…</p>';}
+  if(C.lib.status==="carregando")return '<p class="hint">Carregando a Biblioteca…</p>';
+  if(C.lib.status==="erro")return '<p class="hint">Não consegui abrir a sua Biblioteca. <button class="linkish" data-cx="mat-recarregar">Tentar de novo</button></p>';
+  const lib=matLiberados(),docs=C.lib.rows,soltos=lib.filter(m=>!docs.some(d=>d.id===m.id));
+  if(!docs.length&&!soltos.length)return '<p class="hint">A sua Biblioteca ainda está vazia. Os PDFs e imagens que você colocar lá (no menu, em Biblioteca) aparecem aqui para liberar no app dela.</p>';
+  return '<ul class="cx-rec-lista">'+docs.map(d=>{const on=lib.some(m=>m.id===d.id);
+      return '<li class="cx-rec'+(on?" on":"")+' mat-painel"><div class="cx-rec-txt"><b>'+esc(d.title)+'</b><small class="muted">'+(d.mime==="application/pdf"?"PDF":"Imagem")+(on?" · liberado no app":"")+'</small></div>'+
+        '<span class="btns"><button class="btn'+(on?" ghost":"")+' cx-small" data-cx="mat-tog" data-arg="'+esc(d.id)+'" aria-pressed="'+on+'">'+(on?"Tirar do app":"Liberar no app")+'</button></span></li>';}).join("")+
+    soltos.map(m=>'<li class="cx-rec on mat-painel"><div class="cx-rec-txt"><b>'+esc(m.titulo)+'</b><small class="muted">Saiu da Biblioteca: ela não consegue mais abrir.</small></div><span class="btns"><button class="btn ghost cx-small" data-cx="mat-tog" data-arg="'+esc(m.id)+'">Tirar do app</button></span></li>').join("")+'</ul>';
+}
 async function exCarregar(pid){
   if(C.exBusca[pid])return;C.exBusca[pid]=true;
   let r;try{r=await C.ctx.sb.from("exercicio_registros").select("id,exercicio,dados,created_at").eq("patient_id",pid).order("created_at",{ascending:false});}catch(e){r={error:e};}
@@ -2106,7 +2137,7 @@ function exerciciosHTML(){
   if(!st){setTimeout(()=>exCarregar(pid),0);return '<p class="hint">Carregando…</p>';}
   if(st.status==="semTabela")return '<div class="panel"><p class="hint">Falta preparar o banco de dados: rode o arquivo supabase/schema.sql no SQL Editor do Supabase e abra esta parte de novo.</p></div>';
   const lib=exLiberados();
-  return '<p class="hint">Exercícios e leituras para o app dela. <b>Liberar no app</b> faz aparecer a aba "Exercícios" no app desta paciente; o que ela registrar aparece aqui, com data e hora. Tirar do app não apaga os registros.</p>'+
+  return '<p class="hint">Exercícios e leituras para o app dela. <b>Liberar no app</b> faz aparecer a aba "Materiais" no app desta paciente; o que ela registrar aparece aqui, com data e hora. Tirar do app não apaga os registros.</p>'+
     '<ul class="cx-rec-lista">'+Object.values(T.EXERCICIOS).map(E=>{
       const on=lib.some(x=>x.id===E.id),rows=st.rows.filter(r=>r.exercicio===E.id),ab=C.exVer===E.id;
       return '<li class="cx-rec'+(on?" on":"")+' ex-painel"><div class="cx-rec-txt"><b>'+esc(E.nome)+'</b><span>'+esc(E.resumo)+'</span>'+
@@ -2116,7 +2147,8 @@ function exerciciosHTML(){
         (ab?'<div class="ex-abre">'+E.texto.map(t=>'<p>'+esc(t)+'</p>').join("")+
           (rows.length?'<h4 class="fin-tit">Registros dela</h4>'+rows.map(r=>'<div class="ex-reg"><small class="muted">'+new Date(r.created_at).toLocaleString("pt-BR",{day:"2-digit",month:"2-digit",year:"2-digit",hour:"2-digit",minute:"2-digit"})+'</small>'+
             E.campos.filter(c=>r.dados&&r.dados[c.k]!=null&&r.dados[c.k]!=="").map(c=>'<p><b>'+esc(c.rot)+':</b> <span data-pv>'+esc(T.valorCampo(c,r.dados[c.k]))+'</span></p>').join("")+'</div>').join(""):'')+'</div>':'')+'</li>';
-    }).join("")+'</ul>';
+    }).join("")+'</ul>'+
+    '<h4 class="fin-tit">Da sua Biblioteca</h4><p class="hint">PDFs e imagens da sua Biblioteca. <b>Liberar no app</b> faz o material aparecer na aba "Materiais" do app dela; o arquivo continua guardado só na sua conta, e ela abre por um link que vale poucos minutos.</p>'+matHTML();
 }
 
 /* ---------- Escalas: pedir no app, aplicar na sessão, ver a pontuação e a evolução ---------- */
@@ -2467,10 +2499,26 @@ document.addEventListener("click",async e=>{
     d.recursos=EXTRA.map(([k])=>k).filter(k=>k===arg?!on:at.includes(k));schedule();render();
     T.toast(on?"Tirado da lista desta paciente. Nada do que foi feito se perde.":"Pronto: aparece nos Recursos desta paciente.");return;
   }
+  if(act==="mat-recarregar"){C.lib=null;render();return;}
+  if(act==="mat-tog"){
+    const lista=matLiberados(),on=lista.some(x=>x.id===arg),d=C.lib&&C.lib.rows.find(x=>x.id===arg);
+    if(!on&&!d)return;
+    const nova=on?lista.filter(x=>x.id!==arg):[...lista,{id:d.id,titulo:d.title,tipo:d.mime==="application/pdf"?"pdf":"img",desde:T.todayKey()}];
+    const ok=await C.ctx.setMateriais(nova);
+    if(ok){T.toast(on?"Tirado do app dela.":"Liberado. Aparece em \"Materiais\" no app dela.");updateNav();render();}
+    return;
+  }
+  if(act==="mc-app"){
+    const [id,acao]=arg.split(":"),x=D().modelo.itens.find(i=>i.id===id);if(!x&&acao!=="del")return;
+    const resto=mcNoApp().filter(i=>i.id!==id),nova=acao==="del"?resto:[...resto,mcCopia(x)];
+    const ok=await C.ctx.setModeloApp(nova);
+    if(ok){T.toast(acao==="del"?"Tirado do app dela.":acao==="upd"?"Atualizado no app dela.":"Mandado. Aparece em \"Materiais\" no app dela.");render();}
+    return;
+  }
   if(act==="ex-tog"){
     const lista=exLiberados(),on=lista.some(x=>x.id===arg),nova=on?lista.filter(x=>x.id!==arg):[...lista,{id:arg,desde:T.todayKey()}];
     const ok=await C.ctx.setExercicios(nova);
-    if(ok){T.toast(on?"Tirado do app dela. Os registros continuam aqui.":"Liberado. Aparece em \"Exercícios\" no app dela.");updateNav();render();}
+    if(ok){T.toast(on?"Tirado do app dela. Os registros continuam aqui.":"Liberado. Aparece em \"Materiais\" no app dela.");updateNav();render();}
     return;
   }
   if(act==="ex-ver"){C.exVer=C.exVer===arg?null:arg;render();return;}

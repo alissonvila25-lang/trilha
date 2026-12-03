@@ -340,18 +340,53 @@ function exRegistros(id){
   const enviados=Array.isArray(S.exercicios[id])?S.exercicios[id]:[],fila=S.pendingEx.filter(x=>x.id===id).map(x=>({em:x.em,dados:x.dados,fila:true}));
   return [...fila.reverse(),...enviados];
 }
+/* Aba Materiais: o modelo cognitivo dela, os materiais da Biblioteca e os exercícios que a psicóloga liberou */
+const temMateriais=()=>!!((S.config.exercicios||[]).length||(S.config.materiais||[]).length||(S.config.modelo&&S.config.modelo.itens.length));
+function mcAppHTML(it){
+  const esc=T.esc;
+  return '<div class="btns"><button class="btn ghost" data-ex-voltar>‹ Materiais</button></div>'+
+    '<div class="panel mca"><h3>'+esc(it.titulo||"Modelo cognitivo")+'</h3>'+
+    '<p class="hint">Como uma situação vira pensamento, emoção e comportamento. E como isso volta a alimentar o ciclo.</p>'+
+    '<ol class="mca-fluxo">'+T.MODELO_CAMPOS.map(([k,l],i)=>'<li class="mca-'+k+'"><span class="mca-rot">'+esc(l)+'</span><span class="mca-txt">'+(it[k]?esc(it[k]):'<i class="muted">—</i>')+'</span></li>').join("")+'</ol>'+
+    '<p class="mca-volta">↺ O comportamento e a reação do corpo voltam a alimentar a emoção, o pensamento e a própria situação.</p></div>';
+}
+async function matAbrir(id){
+  const m=(S.config.materiais||[]).find(x=>x.id===id);if(!m)return;
+  const md=document.getElementById("modal"),esc=T.esc;
+  const casca=c=>'<div class="modal" role="dialog" aria-modal="true" aria-labelledby="mat-t"><div class="modal-card mat-card" style="text-align:left"><h3 id="mat-t">'+esc(m.titulo)+'</h3>'+c+'<button class="btn ghost" data-mat-fechar style="margin-top:8px">Fechar</button></div></div>';
+  md.innerHTML=casca('<p class="muted">Abrindo…</p>');
+  let r=null;
+  try{
+    const headers={"apikey":CFG.SUPABASE_ANON_KEY,"Content-Type":"application/json"};
+    if(CFG.SUPABASE_ANON_KEY.startsWith("eyJ"))headers.Authorization="Bearer "+CFG.SUPABASE_ANON_KEY;
+    const res=await fetch(CFG.SUPABASE_URL.replace(/\/+$/,"")+"/functions/v1/material-paciente",{method:"POST",headers,body:JSON.stringify({token:S.token,doc:id})});
+    if(res.ok)r=await res.json();else if(res.status===404)r={erro:"nao"};
+  }catch(_){}
+  if(!document.querySelector("#modal .mat-card"))return; // ela fechou enquanto carregava
+  if(!r||!r.url){md.innerHTML=casca('<p>'+(r&&r.erro==="nao"?"Este material não está mais disponível. Fale com a sua psicóloga.":"Não consegui abrir agora. Confira a internet e tente de novo.")+'</p>');return;}
+  const img=/^image\//.test(r.mime||"")||m.tipo==="img";
+  md.innerHTML=casca(img?'<img class="mat-img" src="'+esc(r.url)+'" alt="'+esc(m.titulo)+'">':
+    '<p class="hint">O PDF abre numa nova tela. Para voltar ao app, é só fechar ou voltar.</p><a class="btn" href="'+esc(r.url)+'" target="_blank" rel="noopener" data-mat-pdf>Abrir o PDF</a>');
+  const a=md.querySelector("[data-mat-pdf]")||md.querySelector("[data-mat-fechar]");if(a)a.focus();
+}
 function exerciciosHTML(){
   const lib=(S.config.exercicios||[]).map(e=>T.EXERCICIOS[e.id]).filter(Boolean),esc=T.esc;
+  const mcs=(S.config.modelo&&S.config.modelo.itens)||[],mats=S.config.materiais||[];
+  if(S.exAberto&&S.exAberto.startsWith("mc:")){const it=mcs.find(x=>"mc:"+x.id===S.exAberto);if(it)return mcAppHTML(it);}
   const E=S.exAberto&&lib.find(x=>x.id===S.exAberto);
-  if(!E)return '<p class="hint" style="text-align:center">Exercícios e materiais que a sua psicóloga separou para você.</p><div class="ex-lista">'+lib.map(x=>{
+  const secao=(t,h)=>h?'<span class="eyebrow">'+t+'</span>'+h:'';
+  if(!E)return '<p class="hint" style="text-align:center">Materiais que a sua psicóloga separou para você.</p>'+
+    secao("Seu modelo cognitivo",mcs.length?'<div class="ex-lista">'+mcs.map(x=>'<button class="panel ex-item" data-ex-abrir="mc:'+esc(x.id)+'"><b>'+esc(x.titulo||"Modelo cognitivo")+'</b><span>'+esc(x.situacao||x.pensamento||"")+'</span><small>Para ler</small></button>').join("")+'</div>':'')+
+    secao("Da sua psicóloga",mats.length?'<div class="ex-lista">'+mats.map(m=>'<button class="panel ex-item" data-mat-abrir="'+esc(m.id)+'"><b>'+esc(m.titulo)+'</b><small>'+(m.tipo==="img"?"Imagem":"PDF")+' · toque para abrir</small></button>').join("")+'</div>':'')+
+    secao("Exercícios",lib.length?'<div class="ex-lista">'+lib.map(x=>{
       const n=exRegistros(x.id).length;
       return '<button class="panel ex-item" data-ex-abrir="'+esc(x.id)+'"><b>'+esc(x.nome)+'</b><span>'+esc(x.resumo)+'</span>'+(x.campos.length?'<small>'+(n?(n===1?"1 registro":n+" registros"):"Toque para começar")+'</small>':'<small>Para ler</small>')+'</button>';
-    }).join("")+'</div>';
+    }).join("")+'</div>':'');
   const f=exDraft(),regs=exRegistros(E.id);
   const campo=c=>c.tipo==="sim"?'<div class="ex-campo"><span>'+esc(c.rot)+'</span><div class="ex-sim">'+[["1","Sim"],["0","Não"]].map(([v,l])=>'<button type="button" data-ex-sim="'+c.k+':'+v+'" aria-pressed="'+(f[c.k]===(v==="1"))+'">'+l+'</button>').join("")+'</div></div>'
     :c.tipo==="nota10"||c.tipo==="nota100"?'<label class="ex-campo"><span>'+esc(c.rot)+'</span><input type="number" inputmode="numeric" min="0" max="'+(c.tipo==="nota10"?10:100)+'" step="'+(c.tipo==="nota10"?1:10)+'" data-ex-campo="'+c.k+'" value="'+esc(f[c.k]==null?"":f[c.k])+'"></label>'
     :'<label class="ex-campo"><span>'+esc(c.rot)+'</span>'+(c.tipo==="longo"?'<textarea rows="3" maxlength="1500" data-ex-campo="'+c.k+'">'+esc(f[c.k]||"")+'</textarea>':'<input type="text" maxlength="300" data-ex-campo="'+c.k+'" value="'+esc(f[c.k]||"")+'">')+'</label>';
-  return '<div class="btns"><button class="btn ghost" data-ex-voltar>‹ Exercícios</button></div>'+
+  return '<div class="btns"><button class="btn ghost" data-ex-voltar>‹ Materiais</button></div>'+
     '<div class="panel ex"><h3>'+esc(E.nome)+'</h3>'+E.texto.map(t=>'<p>'+esc(t)+'</p>').join("")+'</div>'+
     (E.campos.length?'<div class="panel ex-form"><h3>Novo registro</h3>'+E.campos.map(campo).join("")+'<p class="hint">O que você registra aqui vai para a sua psicóloga.</p><div class="btns"><button class="btn" data-ex-salvar>Salvar</button></div></div>'+
       (regs.length?'<div style="display:flex;flex-direction:column;gap:8px"><span class="eyebrow">Seus registros</span>'+regs.map(r=>'<div class="panel ex-reg"><small class="muted">'+esc(exData(r.em))+(r.fila?' · enviando…':'')+'</small>'+
@@ -412,7 +447,7 @@ function render(){
   const total=T.totalPoints(S.config,S.days,S.offset);
   // cada aba só quando a psicóloga liberou; nas Cartas, só as cartas (sem o placar)
   const trilha=T.temTrilha(S.config,S.days);
-  const abas=[...(trilha?["hoje","premios"]:[]),...(S.config.humor?["humor"]:[]),...(S.config.cartas?["cartas"]:[]),...(escPendentes().length||S.escObrigada?["escalas"]:[]),...((S.config.exercicios||[]).length?["exercicios"]:[])];
+  const abas=[...(trilha?["hoje","premios"]:[]),...(S.config.humor?["humor"]:[]),...(S.config.cartas?["cartas"]:[]),...(escPendentes().length||S.escObrigada?["escalas"]:[]),...(temMateriais()?["exercicios"]:[])];
   document.querySelectorAll(".tab[data-tab]").forEach(b=>{b.hidden=!abas.includes(b.dataset.tab);});
   // aba que não está mais liberada: abre na primeira que estiver; se as atividades voltarem a aparecer, volta para o começo
   if(!abas.includes(S.tab)){S.tab=abas[0]||"hoje";S.autoTab=S.tab!=="hoje";}
@@ -474,6 +509,8 @@ document.addEventListener("click",async e=>{
   if(b.hasAttribute("data-ex-voltar")){S.exAberto=null;render();return;}
   if(b.dataset.exSim){const [k,v]=b.dataset.exSim.split(":");exDraft()[k]=v==="1";render();return;}
   if(b.hasAttribute("data-ex-salvar")){exSalvar();return;}
+  if(b.dataset.matAbrir){matAbrir(b.dataset.matAbrir);return;}
+  if(b.hasAttribute("data-mat-fechar")){document.getElementById("modal").innerHTML="";const v=document.querySelector("#view .ex-lista button");if(v)v.focus();return;}
   if(b.hasAttribute("data-esc-ok")){S.escObrigada=false;S.escApoio=false;render();return;}
   if(b.hasAttribute("data-hm-apagar")){hmGuardar(null);T.toast("Registro do dia apagado.");return;}
   if(b.hasAttribute("data-fc-virar")){

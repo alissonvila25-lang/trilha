@@ -93,6 +93,18 @@ async function setExercicios(lista){
   const {exercicios:_,...resto}=p.config,l=T.normExercicios(lista);
   return savePatient({config:l.length?{...resto,exercicios:l}:resto});
 }
+// Exercícios e materiais: arquivos da Biblioteca liberados no app ([{id, titulo, tipo, desde}], ou vazio para tirar)
+async function setMateriais(lista){
+  const p=cur();if(!p)return false;
+  const {materiais:_,...resto}=p.config,l=T.normMateriais(lista);
+  return savePatient({config:l.length?{...resto,materiais:l}:resto});
+}
+// Modelo cognitivo: os exemplos que vão para o app dela (cópia do texto), ou nenhum
+async function setModeloApp(itens){
+  const p=cur();if(!p)return false;
+  const {modelo:_,...resto}=p.config,m=T.normModeloApp({itens});
+  return savePatient({config:m?{...resto,modelo:m}:resto});
+}
 async function addActivities(names){
   const p=cur();if(!p)return -1;
   const have=new Set(p.config.activities.map(a=>a.name.trim().toLowerCase()));
@@ -269,7 +281,7 @@ function render(){
   main.innerHTML=html;
   document.getElementById("app").classList.toggle("xwide",!!p&&S.tab==="caso");
   if(p&&S.tab==="acesso")drawQR(p);
-  if(p&&S.tab==="caso")window.TrilhaCase.mount({sb,patient:p,addActivities,setCartas,setEscalas,setExercicios,
+  if(p&&S.tab==="caso")window.TrilhaCase.mount({sb,patient:p,addActivities,setCartas,setEscalas,setExercicios,setMateriais,setModeloApp,
     // o painel da trilha (pontos, histórico, evolução) aparece nos Recursos como "Ativação comportamental"
     // a Configuração (reforçadores, atividades, comemoração, pontos) fica dentro dela, em "Configurar"
     ativacao:{html:()=>ativacaoHTML(p),progress:()=>T.totalPoints(p.config,S.days,p.point_offset)+" pts",refresh,dirty:()=>S.dirty},
@@ -713,7 +725,9 @@ document.addEventListener("click",async e=>{
       ...(p.config.humor?{humor:true}:{}),
       ...(p.config.mascote?{mascote:true}:{}),
       ...(p.config.escalas?{escalas:p.config.escalas}:{}),
-      ...(p.config.exercicios?{exercicios:p.config.exercicios}:{})
+      ...(p.config.exercicios?{exercicios:p.config.exercicios}:{}),
+      ...(p.config.materiais?{materiais:p.config.materiais}:{}),
+      ...(p.config.modelo?{modelo:p.config.modelo}:{})
     };
     // um reforçador que ficou mais caro (ou sumiu) volta a poder ser comemorado dessa vez em diante;
     // nunca AUMENTA a contagem aqui — se baratear e passar a valer mais vezes, quem faz o app da

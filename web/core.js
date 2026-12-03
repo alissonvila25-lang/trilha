@@ -150,7 +150,9 @@ function normConfig(c){
     ...(c.mascote===true?{mascote:true}:{}),
     ...(cartas?{cartas}:{}),
     ...(normEscalas(c.escalas).length?{escalas:normEscalas(c.escalas)}:{}),
-    ...(normExercicios(c.exercicios).length?{exercicios:normExercicios(c.exercicios)}:{})
+    ...(normExercicios(c.exercicios).length?{exercicios:normExercicios(c.exercicios)}:{}),
+    ...(normMateriais(c.materiais).length?{materiais:normMateriais(c.materiais)}:{}),
+    ...(normModeloApp(c.modelo)?{modelo:normModeloApp(c.modelo)}:{})
   };
 }
 /* Atividades e Reforçadores aparecem no app dela? Vale o que a psicóloga escolheu. Sem escolha: sim, a não ser que ela tenha
@@ -463,6 +465,25 @@ function casaNome(texto,lista){
   return prim.length===1&&mesmo.length===1?prim[0].id:null;
 }
 
+/* Materiais da Biblioteca liberados no app (config.materiais): só id, título e tipo. O arquivo continua privado; o app pede
+   um link temporário à função material-paciente, que confere o código do link. */
+const UUID_RE=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+function normMateriais(x){
+  const vistos=new Set(),t=(v,n)=>String(v==null?"":v).trim().slice(0,n);
+  return (Array.isArray(x)?x:[]).filter(m=>m&&UUID_RE.test(m.id||"")&&!vistos.has(m.id)&&vistos.add(m.id)).slice(0,60)
+    .map(m=>({id:String(m.id).toLowerCase(),titulo:t(m.titulo,120)||"Material",tipo:m.tipo==="img"?"img":"pdf",...(/^\d{4}-\d{2}-\d{2}$/.test(m.desde||"")?{desde:m.desde}:{})}));
+}
+/* Modelo cognitivo enviado ao app (config.modelo): cópia dos exemplos escolhidos, só texto. */
+const MODELO_CAMPOS=[["situacao","Situação"],["pensamento","Pensamento automático"],["emocao","Emoção"],["comportamento","Comportamento e reação do corpo"]];
+function normModeloApp(x){
+  const t=(v,n)=>String(v==null?"":v).trim().slice(0,n),vistos=new Set();
+  const itens=(x&&Array.isArray(x.itens)?x.itens:[]).filter(i=>i&&t(i.id,40)&&!vistos.has(t(i.id,40))&&vistos.add(t(i.id,40))).slice(0,12).map(i=>{
+    const o={id:t(i.id,40),titulo:t(i.titulo,80),data:/^\d{4}-\d{2}-\d{2}$/.test(i.data||"")?i.data:""};
+    MODELO_CAMPOS.forEach(([k])=>{o[k]=t(i[k],600);});return o;
+  }).filter(i=>MODELO_CAMPOS.some(([k])=>i[k]));
+  return itens.length?{itens}:null;
+}
+
 /* ---------- Mascote (a psicóloga libera no painel: config.mascote) ----------
    Um bichinho-semente original que cresce com os dias em que a paciente usa o app (marca atividade, registra o humor,
    faz um exercício, responde um questionário). Nunca pune: sem vir por uns dias, ele só tira um cochilo; nada se perde. */
@@ -600,6 +621,7 @@ window.Trilha={temTrilha,pv,CELEB_LABEL,EMPTY_CONFIG,TEMAS,aplicarTema,temaValid
   nearWindow,sortedRewards,rewardStatus,rewardCycle,nextUp,nearest,pickStyle,esc,sudsChip,sudsClass,realidadeShort,realidadeHistory,
   weekStart,periodRange,periodStats,comparePeriods,HUMOR,EMOCOES,normHumor,humorLabel,humorClass,humorFace,normNome,casaNome,
   ESCALAS,temEscala,normEscalas,ESCALA_CADA,escalaCadaTxt,escalaProxima,escalaPendente,respostasValidas,pontuarEscala,alertaEscala,EXERCICIOS,temExercicio,normExercicios,normRegistro,valorCampo,
+  normMateriais,MODELO_CAMPOS,normModeloApp,
   MASCOTE_CORES,MASCOTE_FASES,MASCOTE_FRASES,mascoteDias,mascoteEstado,mascoteCor,mascoteSVG,
   scoreHTML,nudgeHTML,rewardsHTML,weekHTML,toast,celebrate};
 })();

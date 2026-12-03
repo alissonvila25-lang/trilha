@@ -45,6 +45,9 @@ web/                  site estático (o que vai para a Vercel; Root Directory do
                            para o Google assinar; POST logada = lê o endereço secreto iCal dela; publicar com verify_jwt desligado)
                            Compromisso do Google com o nome da paciente no mesmo dia e perto da hora = a mesma sessão (aparece
                            uma vez, com a marca G); horário repetido no Google de quem não tem horário fixo vira sugestão para cadastrar
+  supabase/functions/material-paciente  Material da Biblioteca no app da paciente: confere o código do link (função
+                           patient_material, só para a chave de serviço) e devolve um link do Storage que vale 10 minutos;
+                           publicar com verify_jwt desligado
   fin-importar.js          Financeiro > Importar planilha: qualquer modelo (xlsx/ods/csv); ela escolhe as colunas, confere e importa,
                            sem duplicar o que já está lançado; desfazer a última importação
 ```
@@ -208,6 +211,11 @@ alternativa/backup; não é o endereço usado no dia a dia.
   "adoece". Ela toca para ele falar e, em *Cuidar*, escolhe nome e cor (ficam só no celular dela, `trilha.mascote`). Sem banco
   novo: usa o que o app já recebe. Some no Questionário e nas Cartas para não distrair. Desenho e regras: `mascoteSVG`,
   `mascoteEstado` e `mascoteDias` em core.js.
+- **Aba Materiais no app** (antes "Exercícios"): mostra o que foi liberado em três partes: *Seu modelo cognitivo* (botão
+  *Mandar para o app dela* em cada exemplo do Modelo cognitivo; vai uma cópia do texto em `config.modelo`; se você mudar o
+  exemplo depois, aparece *Atualizar no app*), *Da sua psicóloga* (Exercícios e materiais → *Da sua Biblioteca* → *Liberar no
+  app*; `config.materiais` guarda só id, título e tipo) e *Exercícios*. O arquivo continua privado no Storage: ao tocar, o app
+  pede um link à função `material-paciente`, que vale 10 minutos. Imagem abre dentro do app; PDF abre numa nova tela.
 - **Modelo cognitivo** (Recursos): psicoeducação de 1º nível com um exemplo dela (situação → pensamento automático → emoção →
   comportamento/resposta fisiológica, com as setas de volta). Diagrama desenhado na hora; entra no *Imprimir / PDF*.
 - **Escalas** (Recursos): DASS-21 (Lovibond & Lovibond, domínio público; versão brasileira de Vignola & Tucci, 2014), PHQ-9 e
