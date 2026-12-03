@@ -30,6 +30,8 @@ web/                  site estático (o que vai para a Vercel; Root Directory do
   index.html, patient.js   app da paciente
   admin.html, admin.js     painel da psicóloga
   core.js, app.css         regras de pontuação, telas e comemorações compartilhadas
+  painel.css               visual novo do painel (html.painel): cores da paleta por --t-*, fundo claro/escuro/igual ao
+                           aparelho (html[data-fundo]), letras Bricolage Grotesque + Geist, menu lateral e abas do celular
   sw.js, manifest.webmanifest, icons/   PWA (instalação e uso sem internet)
   config.js                URL e chave pública do Supabase
   case.js, case.css        aba Formulação (anamnese, metas, formulação, conceitualização, plano, prontuário, recursos)
@@ -108,9 +110,12 @@ alternativa/backup; não é o endereço usado no dia a dia.
 
 ## Uso
 
-- **Painel**: os botões (pacientes, nova paciente, editar, Biblioteca, Consulta clínica, Criar com IA, Cores,
-  Atualizar, Sair) ficam numa barra de ícones à esquerda; os ⋯ abrem os nomes. O **olhinho** no canto superior
-  direito esconde nomes e dados de identificação (asteriscos na lista, campos mascarados) para gravar a tela; vale
+- **Painel** (visual da nova versão, etapa 1 da troca tela por tela): no computador, menu lateral com os nomes, em dois
+  grupos (Pacientes, Agenda, Financeiro | Biblioteca, Consulta clínica, Criar com IA, Aniversários, Cores) e, no pé, o uso
+  da IA, o fundo (lua/sol), o olhinho, Atualizar e Sair; no celular, barra de cima e abas embaixo (Pacientes, Agenda,
+  Financeiro e *Mais*, que abre o menu inteiro). **Fundo** (Cores → Fundo, ou lua/sol): Claro (padrão), Escuro ou Igual ao
+  aparelho; vale para o painel neste aparelho (localStorage organizer-fundo); no escuro, o fundo leva o tom da paleta.
+  O app das pacientes continua claro. O **olhinho** esconde nomes e dados de identificação (asteriscos na lista, campos mascarados) para gravar a tela; vale
   só na tela, a impressão sai normal, e fica lembrado no aparelho. **Arquivar** (aba Paciente) tira da lista quem
   terminou o acompanhamento, sem apagar nada (ids em user_metadata.arquivados); *Arquivadas* na barra mostra de novo.
 - **Psicóloga**: *+ Paciente* → abre em Ativação comportamental → *Configurar*: cadastrar reforçadores e atividades (o botão *Colar lista* aceita

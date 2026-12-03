@@ -27,7 +27,10 @@ const temaValido=id=>Object.prototype.hasOwnProperty.call(TEMAS,id)?id:"cafe";
 function aplicarTema(id){
   id=temaValido(id);
   const st=document.documentElement.style,c=TEMAS[id].cores;
-  if(id==="cafe")[...Object.keys(c),"shadow","shadow-soft"].forEach(k=>st.removeProperty("--"+k));
+  if(document.documentElement.classList.contains("painel")){
+    [...Object.keys(c),"shadow","shadow-soft"].forEach(k=>st.removeProperty("--"+k));
+    Object.entries(c).forEach(([k,v])=>st.setProperty("--t-"+k,v));
+  }else if(id==="cafe")[...Object.keys(c),"shadow","shadow-soft"].forEach(k=>st.removeProperty("--"+k));
   else{
     Object.entries(c).forEach(([k,v])=>st.setProperty("--"+k,v));
     const [r,g,b]=[1,3,5].map(i=>parseInt(c.ink.slice(i,i+2),16));

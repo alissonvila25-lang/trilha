@@ -124,7 +124,11 @@ const telaDe=k=>k==="lib"?window.TrilhaLibrary:k==="consulta"?window.TrilhaConsu
 // Cores: escolhe a paleta do painel e do app das pacientes; cada cartão é uma miniatura com as cores dele
 const CORES={
   html(){
-    return '<section class="panel"><h3>Cores</h3><p class="hint">A paleta vale para o seu painel e para o app das suas pacientes (elas veem a cor nova na próxima vez que abrirem). '+
+    const f=fundoAtual();
+    return '<section class="panel"><h3>Fundo</h3><div class="seg" role="group" aria-label="Fundo">'+[["claro","Claro"],["escuro","Escuro"],["auto","Igual ao aparelho"]].map(([k,l])=>
+        '<button type="button" data-act="fundo-op" data-arg="'+k+'" aria-pressed="'+(f===k)+'">'+l+'</button>').join("")+'</div>'+
+      '<p class="hint">Vale para o seu painel neste aparelho e combina com qualquer paleta: no escuro, o fundo leva um pouco do tom da cor escolhida. O app das pacientes continua claro, para as cores do SUDS e do humor ficarem legíveis.</p></section>'+
+      '<section class="panel"><h3>Cores</h3><p class="hint">A paleta vale para o seu painel e para o app das suas pacientes (elas veem a cor nova na próxima vez que abrirem). '+
       'As cores dos pontos, do SUDS e da Realidade não mudam, porque têm significado.</p>'+
       '<div class="tema-grid">'+Object.entries(T.TEMAS).map(([id,t])=>{
         const c=t.cores,on=S.tema===id;
@@ -139,6 +143,9 @@ const CORES={
 };
 /* Barra lateral: os botões que ficavam no topo viram ícones; os ⋯ abrem os nomes */
 const ICON_PATH={
+  sol:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+  lua:'<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/>',
+  grade:'<rect x="4" y="4" width="6" height="6" rx="1.5"/><rect x="14" y="4" width="6" height="6" rx="1.5"/><rect x="4" y="14" width="6" height="6" rx="1.5"/><rect x="14" y="14" width="6" height="6" rx="1.5"/>',
   mais:'<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>',
   pacientes:'<circle cx="9" cy="8" r="3.2"/><path d="M3 19c.6-3.3 3-5 6-5s5.4 1.7 6 5"/><path d="M16 5.2a3 3 0 0 1 0 5.6M18 14.3c1.6.7 2.6 2.3 3 4.7"/>',
   novo:'<circle cx="10" cy="8" r="3.2"/><path d="M4 19c.6-3.3 3-5 6-5 1.4 0 2.7.4 3.7 1.1"/><path d="M18 13v6M15 16h6"/>',
@@ -158,27 +165,44 @@ const ICON_PATH={
 };
 const icon=k=>'<svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'+ICON_PATH[k]+'</svg>';
 const FER_ICON={lib:"lib",consulta:"consulta",criar:"criar",agenda:"agenda",fin:"cifrao",aniv:"bolo",cores:"cores"};
+/* Menu: no computador, a barra lateral com os nomes; no celular, as abas de baixo (Pacientes, Agenda, Financeiro) e
+   "Mais", que abre o menu inteiro por baixo. Olhinho e fundo claro/escuro ficam no pé do menu (e na barra de cima do celular). */
+const MARCA='<div class="marca" aria-hidden="true"><span class="marca-sinal"></span><span>Organizer<b>Clinica</b></span></div>';
+function peHTML(){
+  const esc_=fundoEscuro(),pv=privado();
+  return '<button class="pe-btn" data-painel="fundo" title="'+(esc_?"Usar fundo claro":"Usar fundo escuro")+'" aria-label="'+(esc_?"Usar fundo claro":"Usar fundo escuro")+'">'+icon(esc_?"sol":"lua")+'</button>'+
+    (S.secretaria?'':'<button class="pe-btn" data-painel="privado" aria-pressed="'+pv+'" title="'+(pv?"Mostrar os dados das pacientes":"Esconder os dados das pacientes")+'" aria-label="'+(pv?"Mostrar os dados das pacientes":"Esconder os dados das pacientes")+'">'+icon(pv?"olhoFechado":"olho")+'</button>');
+}
+function renderAbas(p){
+  const ab=document.getElementById("abas");if(!ab)return;
+  const a=(act,ic,l,on)=>'<button class="aba-btn" data-act="'+act+'" aria-pressed="'+!!on+'">'+icon(ic)+'<span>'+l+'</span></button>';
+  const noMenu=S.lib&&!["agenda","fin"].includes(S.lib);
+  ab.innerHTML=(S.secretaria?'':a("home","pacientes","Pacientes",!S.lib&&!S.railOpen))+a("agenda","agenda","Agenda",S.lib==="agenda"&&!S.railOpen)+a("fin","cifrao","Financeiro",S.lib==="fin"&&!S.railOpen)+
+    '<button class="aba-btn" data-act="rail" aria-expanded="'+S.railOpen+'" aria-pressed="'+(noMenu&&!S.railOpen)+'">'+icon("grade")+'<span>Mais</span></button>';
+}
 function renderRail(p,nArq){
   const nav=document.getElementById("rail");if(!nav)return;
+  renderAbas(p);
   const it=(act,ic,label,on,extra)=>'<button class="rail-btn" data-act="'+act+'" title="'+label+'" aria-label="'+label+'"'+(on!=null?' aria-pressed="'+!!on+'"':'')+(extra||"")+'>'+icon(ic)+'<span class="rail-label">'+label+'</span></button>';
   if(S.secretaria){
-    nav.innerHTML='<button class="rail-btn rail-toggle" data-act="rail" aria-expanded="'+S.railOpen+'" title="Menu" aria-label="Menu">'+icon("mais")+'<span class="rail-label">Menu</span></button>'+
+    nav.innerHTML='<button class="rail-btn rail-toggle" data-act="rail" aria-expanded="'+S.railOpen+'" title="Fechar" aria-label="Fechar o menu">'+icon("mais")+'<span class="rail-label">Fechar</span></button>'+MARCA+
       FERRAMENTAS.filter(([k])=>k==="agenda"||k==="fin").map(([k,l])=>it(k,FER_ICON[k],l,S.lib===k)).join("")+
-      it("refresh","atualizar","Atualizar")+'<span class="rail-fim"></span>'+it("logout","sair","Sair");
+      '<span class="rail-fim"></span><div class="rail-pe">'+peHTML()+it("refresh","atualizar","Atualizar")+it("logout","sair","Sair").replace('class="rail-btn"','class="rail-btn rail-sair"')+'</div>';
     nav.classList.toggle("aberta",S.railOpen);document.body.classList.toggle("rail-aberta",S.railOpen);return;
   }
-  nav.innerHTML='<button class="rail-btn rail-toggle" data-act="rail" aria-expanded="'+S.railOpen+'" title="'+(S.railOpen?"Esconder os nomes":"Mostrar os nomes")+'" aria-label="'+(S.railOpen?"Esconder os nomes":"Mostrar os nomes")+'">'+icon("mais")+'<span class="rail-label">Menu</span></button>'+
+  const ferr=k=>{const f=FERRAMENTAS.find(x=>x[0]===k),l=f[1];
+      // aniversário hoje: um número no bolo (sem nome)
+      const n=k==="aniv"?window.TrilhaAniversarios.hojeN():0,lab=n?l+" · hoje tem "+n+(n===1?" aniversário":" aniversários"):l;
+      return it(k,FER_ICON[k],lab,S.lib===k).replace('<span class="rail-label">',n?'<i class="rail-badge" aria-hidden="true">'+n+'</i><span class="rail-label">':'<span class="rail-label">');
+  };
+  nav.innerHTML='<button class="rail-btn rail-toggle" data-act="rail" aria-expanded="'+S.railOpen+'" title="Fechar" aria-label="Fechar o menu">'+icon("mais")+'<span class="rail-label">Fechar</span></button>'+MARCA+
     it("home","pacientes","Pacientes",!S.lib)+
     it("new","novo","Nova paciente")+
     (p?it("edit-patient","editar","Editar, arquivar ou excluir"):"")+
     (nArq?it("ver-arq","arquivo","Arquivadas ("+nArq+")",S.verArq):"")+
-    FERRAMENTAS.map(([k,l])=>{
-      // aniversário hoje: um número no bolo (sem nome)
-      const n=k==="aniv"?window.TrilhaAniversarios.hojeN():0,lab=n?l+" · hoje tem "+n+(n===1?" aniversário":" aniversários"):l;
-      return it(k,FER_ICON[k],lab,S.lib===k).replace('<span class="rail-label">',n?'<i class="rail-badge" aria-hidden="true">'+n+'</i><span class="rail-label">':'<span class="rail-label">');
-    }).join("")+
-    it("refresh","atualizar","Atualizar")+
-    '<span class="rail-fim"></span>'+cotaHTML()+it("logout","sair","Sair");
+    ferr("agenda")+ferr("fin")+'<span class="rail-sep" aria-hidden="true"></span>'+
+    ["lib","consulta","criar","aniv","cores"].map(ferr).join("")+
+    '<span class="rail-fim"></span>'+cotaHTML()+'<div class="rail-pe">'+peHTML()+it("refresh","atualizar","Atualizar")+it("logout","sair","Sair").replace('class="rail-btn"','class="rail-btn rail-sair"')+'</div>';
   nav.classList.toggle("aberta",S.railOpen);
   document.body.classList.toggle("rail-aberta",S.railOpen);
 }
@@ -201,7 +225,7 @@ async function loadCota(){
   }catch(_){S.cota=null;}
   const el=document.getElementById("rail-ia"),html=cotaHTML();
   if(el)el.outerHTML=html||'<span id="rail-ia" hidden></span>';
-  else{const fim=document.querySelector("#rail .rail-fim");if(fim&&html)fim.insertAdjacentHTML("afterend",html);}
+  else{const pe=document.querySelector("#rail .rail-pe");if(pe&&html)pe.insertAdjacentHTML("beforebegin",html);}
   const c=S.cota,pct=c&&c.limite!=null&&c.limite>0?c.gasto*100/c.limite:null;
   if(pct!=null&&pct>=100&&S.cotaAviso<100){S.cotaAviso=100;T.toast("O limite de IA deste mês acabou. Ele renova no dia 1º.");}
   else if(pct!=null&&pct>=80&&S.cotaAviso<80){S.cotaAviso=80;T.toast("Você já usou "+Math.round(pct)+"% do limite de IA deste mês.");}
@@ -219,8 +243,26 @@ function setPrivado(on){
   const b=document.getElementById("pv-toggle");
   if(b){b.setAttribute("aria-pressed",String(on));b.innerHTML=icon(on?"olhoFechado":"olho");
     const l=on?"Mostrar os dados das pacientes":"Esconder os dados das pacientes (para gravar a tela)";b.title=l;b.setAttribute("aria-label",l);}
+  document.querySelectorAll('[data-painel="privado"]').forEach(x=>{x.setAttribute("aria-pressed",String(on));x.innerHTML=icon(on?"olhoFechado":"olho");
+    const l=on?"Mostrar os dados das pacientes":"Esconder os dados das pacientes";x.title=l;x.setAttribute("aria-label",l);});
 }
 try{if(localStorage.getItem(PV_KEY)==="1")document.documentElement.classList.add("privado");}catch(_){}
+/* Fundo: claro (padrão), escuro ou igual ao aparelho; vale para este aparelho (o app das pacientes continua claro) */
+const FUNDO_KEY="organizer-fundo";
+const fundoAtual=()=>{const f=document.documentElement.dataset.fundo;return f==="escuro"||f==="auto"?f:"claro";};
+const fundoEscuro=()=>fundoAtual()==="escuro"||(fundoAtual()==="auto"&&matchMedia("(prefers-color-scheme: dark)").matches);
+function setFundo(f){
+  f=f==="escuro"||f==="auto"?f:"claro";document.documentElement.dataset.fundo=f;
+  try{localStorage.setItem(FUNDO_KEY,f);}catch(_){}
+  marcarFundo();
+}
+function marcarFundo(){
+  const e=fundoEscuro(),l=e?"Usar fundo claro":"Usar fundo escuro";
+  const b=document.getElementById("fundo-toggle");if(b){b.innerHTML=icon(e?"sol":"lua");b.title=l;b.setAttribute("aria-label",l);}
+  document.querySelectorAll('[data-painel="fundo"]').forEach(x=>{x.innerHTML=icon(e?"sol":"lua");x.title=l;x.setAttribute("aria-label",l);});
+  document.querySelectorAll('[data-act="fundo-op"]').forEach(x=>x.setAttribute("aria-pressed",String(x.dataset.arg===fundoAtual())));
+}
+try{matchMedia("(prefers-color-scheme: dark)").addEventListener("change",marcarFundo);}catch(_){}
 // guarda a paleta na conta e leva para a config de todas as pacientes; devolve quantas não salvaram
 async function salvarTema(id){
   const {error}=await sb.auth.updateUser({data:{tema:id}});
@@ -564,7 +606,10 @@ function markDirty(){if(!S.dirty){S.dirty=true;render();}}
 document.addEventListener("click",async e=>{
   const b=e.target.closest("button");if(!b||S.busy)return;
   const p=cur(),ds=b.dataset;
-  if(b.id==="pv-toggle"){setPrivado(!privado());render();return;}
+  if(b.id==="pv-toggle"||ds.painel==="privado"){setPrivado(!privado());render();return;}
+  if(b.id==="fundo-toggle"||ds.painel==="fundo"){setFundo(fundoEscuro()?"claro":"escuro");return;}
+  if(ds.act==="fundo-op"){setFundo(ds.arg);return;}
+  if(S.railOpen&&b.closest("#abas")&&ds.act!=="rail"){S.railOpen=false;}
   if(ds.act==="rail"){S.railOpen=!S.railOpen;renderRail(p,S.patients.filter(arquivada).length);return;}
   if(S.railOpen&&b.closest("#rail")){S.railOpen=false;renderRail(p,S.patients.filter(arquivada).length);}
   if(ds.act==="home"||((ds.act==="new"||ds.act==="edit-patient")&&S.lib)){
@@ -841,10 +886,11 @@ async function showMain(){
   document.getElementById("main").hidden=false;
   try{const {data}=await sb.auth.getUser();const md=data&&data.user&&data.user.user_metadata||{};S.tema=T.aplicarTema(md.tema);
     S.arq=new Set(Array.isArray(md.arquivados)?md.arquivados.map(String):[]);}catch(_){}
-  document.getElementById("rail").hidden=false;document.getElementById("pv-toggle").hidden=false;document.body.classList.add("com-rail");setPrivado(privado());
+  document.getElementById("rail").hidden=false;document.getElementById("abas").hidden=false;document.getElementById("pv-toggle").hidden=false;document.getElementById("fundo-toggle").hidden=false;
+  document.body.classList.add("com-rail");setPrivado(privado());marcarFundo();
   // secretária de alguma psicóloga? então só a Agenda e o Financeiro dela
   const c=await contextoSecretaria();
-  if(c){S.secretaria={dono:c.dono,fin:c.fin||{}};S.patients=(c.pacientes||[]).map(p=>({...p,config:T.normConfig({}),token:"",point_offset:0,celebrated:{}}));ordenar();S.lib="agenda";render();return;}
+  if(c){S.secretaria={dono:c.dono,fin:c.fin||{}};document.getElementById("pv-toggle").hidden=true;S.patients=(c.pacientes||[]).map(p=>({...p,config:T.normConfig({}),token:"",point_offset:0,celebrated:{}}));ordenar();S.lib="agenda";render();return;}
   await refresh();
   loadCota();
   loadAniv();
