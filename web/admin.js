@@ -522,6 +522,7 @@ function accessHTML(p){
     '<h4 style="margin:8px 0 0">O que aparece no app dela</h4>'+
     '<label style="flex-direction:row;align-items:center;gap:8px;font-weight:400"><input type="checkbox" id="app-trilha" style="width:auto"'+(T.temTrilha(p.config,S.days)?" checked":"")+'>Atividades e Reforçadores</label>'+
     '<label style="flex-direction:row;align-items:center;gap:8px;font-weight:400"><input type="checkbox" id="app-humor" style="width:auto"'+(p.config.humor?" checked":"")+(S.hasHumor?"":" disabled")+'>Diário do humor</label>'+
+    '<label style="flex-direction:row;align-items:center;gap:8px;font-weight:400"><input type="checkbox" id="app-mascote" style="width:auto"'+(p.config.mascote?" checked":"")+'>Mascote: um bichinho que cresce conforme ela usa o app</label>'+
     '<p class="hint">Cartas de intimidade: '+(p.config.cartas?'liberadas. Para tirar, vá em Formulação → Cartas de intimidade.':'não liberadas. Para liberar, vá em Formulação → Cartas de intimidade.')+'</p>'+
     '<p class="hint">Quem tiver esse link consegue abrir o app dela. Se ele vazar, gere um código novo: o link antigo para de funcionar e você envia o novo.</p>'+
     '<div class="btns">'+(cf==="token"?'<button class="btn warn" data-confirm="token">Confirmar: trocar código</button><button class="btn ghost" data-confirm="no">Cancelar</button>':'<button class="btn ghost" data-ask="token">Gerar novo código</button>')+'</div></div>'+
@@ -710,6 +711,7 @@ document.addEventListener("click",async e=>{
       ...(p.config.cartas?{cartas:p.config.cartas}:{}),
       ...(p.config.trilha===true||p.config.trilha===false?{trilha:p.config.trilha}:{}),
       ...(p.config.humor?{humor:true}:{}),
+      ...(p.config.mascote?{mascote:true}:{}),
       ...(p.config.escalas?{escalas:p.config.escalas}:{}),
       ...(p.config.exercicios?{exercicios:p.config.exercicios}:{})
     };
@@ -754,6 +756,13 @@ document.addEventListener("change",async e=>{
     const p=cur(),on=e.target.checked;if(!p)return;
     const {humor:_h,...resto}=p.config;
     if(await savePatient({config:on?{...resto,humor:true}:resto},on?"Diário do humor liberado: ela vê a aba Humor no app.":"O Diário do humor saiu do app dela. O que ela já registrou continua aqui."))render();
+    else e.target.checked=!on;
+    return;
+  }
+  if(e.target.id==="app-mascote"){
+    const p=cur(),on=e.target.checked;if(!p)return;
+    const {mascote:_m,...resto}=p.config;
+    if(await savePatient({config:on?{...resto,mascote:true}:resto},on?"Mascote liberado: aparece no app dela.":"O mascote saiu do app dela."))render();
     else e.target.checked=!on;
     return;
   }

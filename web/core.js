@@ -147,6 +147,7 @@ function normConfig(c){
     ...(TEMAS[c.tema]&&Object.prototype.hasOwnProperty.call(TEMAS,c.tema)?{tema:c.tema}:{}),
     ...(c.trilha===true||c.trilha===false?{trilha:c.trilha}:{}),
     ...(c.humor===true?{humor:true}:{}),
+    ...(c.mascote===true?{mascote:true}:{}),
     ...(cartas?{cartas}:{}),
     ...(normEscalas(c.escalas).length?{escalas:normEscalas(c.escalas)}:{}),
     ...(normExercicios(c.exercicios).length?{exercicios:normExercicios(c.exercicios)}:{})
@@ -447,6 +448,80 @@ function casaNome(texto,lista){
   return prim.length===1&&mesmo.length===1?prim[0].id:null;
 }
 
+/* ---------- Mascote (a psicóloga libera no painel: config.mascote) ----------
+   Um bichinho-semente original que cresce com os dias em que a paciente usa o app (marca atividade, registra o humor,
+   faz um exercício, responde um questionário). Nunca pune: sem vir por uns dias, ele só tira um cochilo; nada se perde. */
+const MASCOTE_CORES={
+  menta:{nome:"Menta",corpo:"#8FD3B6",borda:"#5BAE8D"},
+  pessego:{nome:"Pêssego",corpo:"#F6B38E",borda:"#D9875F"},
+  ceu:{nome:"Céu",corpo:"#9CC7F0",borda:"#6A9FD3"},
+  lilas:{nome:"Lilás",corpo:"#C7B0EE",borda:"#9A80CF"},
+  sol:{nome:"Sol",corpo:"#F5D27A",borda:"#CFA647"}
+};
+// [dias com registro a partir dos quais chega nessa fase, nome da fase]
+const MASCOTE_FASES=[[0,"Semente"],[1,"Brotinho"],[3,"Broto"],[7,"Mudinha"],[14,"Botão"],[30,"Florzinha"]];
+const MASCOTE_FRASES={
+  feliz:["Hoje já teve registro. Fiquei feliz!","Cada dia que você vem, eu cresço um pouquinho.","Passo pequeno também conta.","Estou torcendo por você."],
+  tranquilo:["Que bom te ver por aqui!","Hoje é um bom dia para uma coisinha só.","Respira fundo comigo? Inspira... e solta devagar.","Estou torcendo por você."],
+  cochilando:["Zzz... ah, oi! Eu só estava tirando um cochilo. Que bom te ver.","Acordei! Quando quiser, fazemos uma coisinha juntos.","Sem pressa. Estou aqui quando você precisar."]
+};
+/* Dias (aaaa-mm-dd) em que ela usou o app: atividades marcadas, humor, exercícios e questionários. */
+function mascoteDias(st){
+  const s=new Set(),dia=/^\d{4}-\d{2}-\d{2}$/;
+  for(const k in (st.days||{}))if(dia.test(k)&&(st.days[k]||[]).length)s.add(k);
+  for(const k in (st.humor||{}))if(dia.test(k)&&st.humor[k])s.add(k);
+  for(const k in (st.escalas||{})){const d=st.escalas[k];if(typeof d==="string"&&dia.test(d))s.add(d);}
+  for(const k in (st.exercicios||{}))(Array.isArray(st.exercicios[k])?st.exercicios[k]:[]).forEach(r=>{
+    const t=r&&Date.parse(r.em);if(!t)return;const d=new Date(t);
+    s.add(d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0"));});
+  return s;
+}
+/* Fase (pelo total de dias com registro), humor (pelo último dia) e quanto falta para a próxima fase. */
+function mascoteEstado(dias,hoje){
+  hoje=hoje||todayKey();
+  const lista=[...dias].filter(d=>d<=hoje).sort(),n=lista.length,ult=lista[n-1]||null;
+  let fase=0;MASCOTE_FASES.forEach((f,i)=>{if(n>=f[0])fase=i;});
+  const prox=MASCOTE_FASES[fase+1]||null;
+  const humor=ult===hoje?"feliz":ult&&ult>=shiftKey(hoje,-2)?"tranquilo":"cochilando";
+  return {dias:n,fase,faseNome:MASCOTE_FASES[fase][1],humor,falta:prox?prox[0]-n:0,proxNome:prox?prox[1]:null};
+}
+const mascoteCor=c=>Object.prototype.hasOwnProperty.call(MASCOTE_CORES,c)?c:"menta";
+function mascoteFolha(x,y,ang,len){
+  const a=len*.3,b=len*.75;
+  return '<path class="msc-folha" transform="translate('+x+' '+y+') rotate('+ang+')" d="M0 0C'+a+' '+(-len*.42)+' '+b+' '+(-len*.38)+' '+len+' 0C'+b+' '+(len*.38)+' '+a+' '+(len*.42)+' 0 0Z"/>';
+}
+/* O desenho: corpo redondo com rostinho; o broto da cabeça muda com a fase (semente → flor). */
+function mascoteSVG(fase,humor,cor,size,rotulo){
+  const c=MASCOTE_CORES[mascoteCor(cor)],f=Math.max(0,Math.min(5,fase|0)),esc_=s=>esc(s);
+  const topo=[52,46,42,36,32,32][f],sc=(.78+.044*f).toFixed(3);
+  let broto='';
+  if(f===0)broto='<path class="msc-caule" d="M60 55q1-6 6-7"/>';
+  else{
+    broto='<path class="msc-caule" d="M60 56C60 50 59 '+(topo+6)+' 60 '+topo+'"/>';
+    if(f===1)broto+=mascoteFolha(60,topo+4,-30,13);
+    if(f>=2){const L=f>=3?18:14;broto+=mascoteFolha(60,topo+8,-28,L)+mascoteFolha(60,topo+10,208,L);}
+    if(f===3)broto+=mascoteFolha(60,topo+2,-62,10);
+    if(f===4)broto+='<ellipse class="msc-botao" cx="60" cy="'+(topo-5)+'" rx="5" ry="7"/>';
+    if(f===5){let p='';for(let i=0;i<5;i++){const a=(i*72-90)*Math.PI/180;p+='<circle class="msc-petala" cx="'+(60+7*Math.cos(a)).toFixed(1)+'" cy="'+(topo-7+7*Math.sin(a)).toFixed(1)+'" r="6"/>';}
+      broto+=p+'<circle class="msc-miolo" cx="60" cy="'+(topo-7)+'" r="4.5"/>';}
+  }
+  const olho=(x)=>humor==="feliz"?'<path class="msc-traco" d="M'+(x-4.5)+' 81q4.5-6 9 0"/>':
+    humor==="cochilando"?'<path class="msc-traco" d="M'+(x-4.5)+' 80q4.5 4 9 0"/>':
+    '<circle class="msc-olho" cx="'+x+'" cy="80" r="4.2"/><circle cx="'+(x+1.3)+'" cy="78.6" r="1.4" fill="#fff"/>';
+  const boca=humor==="feliz"?'<path class="msc-traco" d="M54 89q6 6 12 0"/>':humor==="cochilando"?'<ellipse class="msc-olho" cx="60" cy="90" rx="2.2" ry="1.6"/>':'<path class="msc-traco" d="M55 89q5 3.5 10 0"/>';
+  const zz=humor==="cochilando"?'<text class="msc-z" x="88" y="54" font-size="13">z</text><text class="msc-z" x="97" y="42" font-size="10">z</text>':'';
+  return '<svg class="msc-svg '+esc_(humor)+'" viewBox="0 0 120 124" width="'+size+'" height="'+size+'" role="img" aria-label="'+esc_(rotulo||"Mascote")+'">'+
+    '<ellipse cx="60" cy="116" rx="28" ry="4" fill="#000" opacity=".1"/>'+
+    '<g class="msc-bicho" transform="translate(60 114) scale('+sc+') translate(-60 -114)">'+
+      '<g class="msc-corpo">'+broto+
+        '<ellipse cx="46" cy="111" rx="8" ry="4.5" fill="'+c.borda+'"/><ellipse cx="74" cy="111" rx="8" ry="4.5" fill="'+c.borda+'"/>'+
+        '<ellipse cx="60" cy="84" rx="34" ry="30" fill="'+c.corpo+'" stroke="'+c.borda+'" stroke-width="2"/>'+
+        '<ellipse cx="60" cy="94" rx="20" ry="13" fill="#fff" opacity=".35"/>'+
+        '<ellipse cx="40" cy="89" rx="5" ry="3" fill="#F28B82" opacity=".55"/><ellipse cx="80" cy="89" rx="5" ry="3" fill="#F28B82" opacity=".55"/>'+
+        olho(48)+olho(72)+boca+
+      '</g></g>'+zz+'</svg>';
+}
+
 /* ---------- avisos na tela ---------- */
 function toast(msg){
   let box=document.getElementById("toasts");
@@ -510,5 +585,6 @@ window.Trilha={temTrilha,pv,CELEB_LABEL,EMPTY_CONFIG,TEMAS,aplicarTema,temaValid
   nearWindow,sortedRewards,rewardStatus,rewardCycle,nextUp,nearest,pickStyle,esc,sudsChip,sudsClass,realidadeShort,realidadeHistory,
   weekStart,periodRange,periodStats,comparePeriods,HUMOR,EMOCOES,normHumor,humorLabel,humorClass,humorFace,normNome,casaNome,
   ESCALAS,temEscala,normEscalas,respostasValidas,pontuarEscala,alertaEscala,EXERCICIOS,temExercicio,normExercicios,normRegistro,valorCampo,
+  MASCOTE_CORES,MASCOTE_FASES,MASCOTE_FRASES,mascoteDias,mascoteEstado,mascoteCor,mascoteSVG,
   scoreHTML,nudgeHTML,rewardsHTML,weekHTML,toast,celebrate};
 })();

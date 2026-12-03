@@ -4,6 +4,8 @@
 const T=window.Trilha,CFG=window.TRILHA_CONFIG;
 const K_TOKEN="trilha.token",K_CACHE="trilha.cache",K_PENDING="trilha.pending",K_PENDING_CEL="trilha.pendingCelebrated",K_CARTAS="trilha.cartas",K_PENDING_HUMOR="trilha.pendingHumor";
 // humor "só para mim": o texto fica só neste celular; questionário: rascunho e respostas que faltam enviar
+// mascote: nome, cor e a última fase que ela já viu (para comemorar quando ele cresce) ficam só neste celular
+const K_MASCOTE="trilha.mascote";
 const K_HUMOR_PRIV="trilha.humorPrivado",K_ESC_RASCUNHO="trilha.escRascunho",K_PENDING_ESC="trilha.pendingEscalas",K_PENDING_EX="trilha.pendingExercicios";
 
 const S={
@@ -11,6 +13,7 @@ const S={
   loaded:false,tab:"hoje",viewDate:T.todayKey(),pending:{},online:true,
   humor:{},pendingHumor:{},hmDia:T.todayKey(),hmDraft:null, // Diário do humor: registros por dia, o que falta enviar e o que ela está escolhendo
   escalas:{},pendingEsc:{},escPasso:{},escObrigada:false,escApoio:false,
+  mscFrase:0,mscAberto:false,
   exercicios:{},pendingEx:[],exAberto:null,exDraft:{} // Exercícios: os registros dela, o que falta enviar, o exercício aberto e o que ela está preenchendo // Questionário: último dia respondido de cada escala, o que falta enviar, em que pergunta ela está
 };
 const privGet=k=>(lsGet(K_HUMOR_PRIV,{})||{})[k]||"";
@@ -359,6 +362,51 @@ function exSalvar(){
   S.pendingEx=[...S.pendingEx,{id,dados:d,em:new Date().toISOString()}];lsSet(K_PENDING_EX,S.pendingEx);
   S.exDraft[id]={};render();T.toast("Registrado. Sua psicóloga vai ver.");flush();
 }
+/* ---------- Mascote (a psicóloga libera no painel) ---------- */
+function mscDados(){const m=lsGet(K_MASCOTE,{})||{};return {nome:String(m.nome||"").trim().slice(0,20)||"Broto",cor:T.mascoteCor(m.cor),visto:Number.isInteger(m.visto)?m.visto:null};}
+function mscSalva(p){lsSet(K_MASCOTE,{...(lsGet(K_MASCOTE,{})||{}),...p});}
+function mscEstado(){
+  // o que ainda não foi enviado também conta (ela marcou sem internet)
+  const ex={...S.exercicios};S.pendingEx.forEach(x=>{(ex[x.id]=ex[x.id]?[...ex[x.id]]:[]).push({em:x.em||new Date().toISOString()});});
+  const esc={...S.escalas};for(const k in S.pendingEsc)esc[k]=T.todayKey();
+  return T.mascoteEstado(T.mascoteDias({days:S.days,humor:S.humor,escalas:esc,exercicios:ex}));
+}
+function renderMascote(){
+  const box=document.getElementById("mascote");
+  const ver=!!S.config.mascote&&S.tab!=="escalas"&&S.tab!=="cartas";
+  box.hidden=!ver;if(!ver){box.innerHTML="";return;}
+  const m=mscDados(),e=mscEstado(),fr=T.MASCOTE_FRASES[e.humor],frase=fr[S.mscFrase%fr.length];
+  const humorTxt={feliz:"feliz",tranquilo:"tranquilo",cochilando:"cochilando"}[e.humor];
+  box.innerHTML='<button type="button" class="msc-bt" data-msc-toque aria-label="Tocar no '+T.esc(m.nome)+'">'+T.mascoteSVG(e.fase,e.humor,m.cor,96,m.nome+", "+e.faseNome.toLowerCase()+", "+humorTxt)+'</button>'+
+    '<div class="msc-txt"><div class="msc-nome"><b>'+T.esc(m.nome)+'</b><span class="msc-fase">'+T.esc(e.faseNome)+'</span></div>'+
+    '<p class="msc-fala" aria-live="polite">'+T.esc(frase)+'</p>'+
+    '<div class="msc-rodape"><span class="muted">'+(e.proxNome?(e.falta===1?"Falta 1 dia":"Faltam "+e.falta+" dias")+' com registro para virar '+T.esc(e.proxNome):"Já virou flor!")+'</span>'+
+    '<button type="button" class="msc-link" data-msc-abrir>Cuidar</button></div></div>';
+  // cresceu desde a última vez que ela viu? comemora (na primeira vez, só guarda)
+  if(m.visto===null)mscSalva({visto:e.fase});
+  else if(e.fase>m.visto){mscSalva({visto:e.fase});T.toast(m.nome+" cresceu: agora é "+e.faseNome.toLowerCase()+"!");T.celebrate("confete");}
+  else if(e.fase<m.visto)mscSalva({visto:e.fase});
+}
+function mscAbrir(){
+  const m=mscDados(),e=mscEstado(),md=document.getElementById("modal");
+  md.innerHTML='<div class="modal" role="dialog" aria-modal="true" aria-labelledby="msc-t"><div class="modal-card msc-card" style="text-align:left">'+
+    '<div style="text-align:center">'+T.mascoteSVG(e.fase,e.humor,m.cor,120,m.nome)+'</div>'+
+    '<h3 id="msc-t">Cuidar do '+T.esc(m.nome)+'</h3>'+
+    '<label class="msc-campo">Nome<input type="text" id="msc-nome" maxlength="20" value="'+T.esc(m.nome)+'" autocomplete="off"></label>'+
+    '<div class="msc-campo"><span>Cor</span><div class="msc-cores" role="radiogroup" aria-label="Cor">'+Object.entries(T.MASCOTE_CORES).map(([id,c])=>
+      '<button type="button" class="msc-cor" role="radio" data-msc-cor="'+id+'" aria-checked="'+(id===m.cor)+'" aria-label="'+T.esc(c.nome)+'" style="background:'+c.corpo+';border-color:'+c.borda+'"></button>').join("")+'</div></div>'+
+    '<p class="hint">Ele cresce a cada dia em que você usa o app: marca uma atividade, registra o humor, faz um exercício. Se você ficar uns dias sem vir, ele só tira um cochilo. Nada se perde.</p>'+
+    '<ol class="msc-fases">'+T.MASCOTE_FASES.map((f,i)=>'<li class="'+(i<e.fase?"ok":i===e.fase?"atual":"")+'"><b>'+T.esc(f[1])+'</b><span>'+(f[0]?f[0]+(f[0]>1?" dias":" dia"):"no começo")+'</span></li>').join("")+'</ol>'+
+    '<p class="muted" style="font-size:14px;margin:0">Dias com registro até agora: <b>'+e.dias+'</b></p>'+
+    '<button class="btn" data-msc-fechar style="margin-top:8px">Pronto</button></div></div>';
+  S.mscAberto=true;md.querySelector("#msc-nome").focus();
+}
+function mscFechar(){
+  const i=document.getElementById("msc-nome");if(i)mscSalva({nome:i.value.trim().slice(0,20)});
+  document.getElementById("modal").innerHTML="";S.mscAberto=false;renderMascote();
+  const b=document.querySelector("[data-msc-abrir]");if(b)b.focus();
+}
+
 function render(){
   const total=T.totalPoints(S.config,S.days,S.offset);
   // cada aba só quando a psicóloga liberou; nas Cartas, só as cartas (sem o placar)
@@ -404,12 +452,16 @@ function render(){
         '<p class="muted" style="text-align:center">Sua psicóloga ainda não cadastrou as atividades.</p>')+
       '<div style="display:flex;flex-direction:column;gap:6px;margin-top:6px"><span class="eyebrow">Últimos 7 dias</span>'+T.weekHTML(S.config,S.days,7)+'</div>';
   }
-  renderSync();
+  renderMascote();renderSync();
 }
 
 document.addEventListener("click",async e=>{
   const b=e.target.closest("button");if(!b)return;
   if(b.dataset.tab){S.tab=b.dataset.tab;S.autoTab=false;render();return;}
+  if(b.hasAttribute("data-msc-toque")){S.mscFrase++;renderMascote();const n=document.querySelector("[data-msc-toque]");if(n){n.classList.add("pula");n.focus();}return;}
+  if(b.hasAttribute("data-msc-abrir")){mscAbrir();return;}
+  if(b.dataset.mscCor){mscSalva({cor:T.mascoteCor(b.dataset.mscCor)});const n=document.getElementById("msc-nome");const v=n?n.value:"";mscAbrir();const n2=document.getElementById("msc-nome");if(n2)n2.value=v;const c=document.querySelector('[data-msc-cor="'+b.dataset.mscCor+'"]');if(c)c.focus();return;}
+  if(b.hasAttribute("data-msc-fechar")){mscFechar();return;}
   if(b.dataset.hmDia){const t=T.todayKey(),k=T.shiftKey(S.hmDia,Number(b.dataset.hmDia));if(k>t||k<T.shiftKey(t,-6))return;S.hmDia=k;S.hmDraft=null;render();return;}
   if(b.dataset.hmN){hmAtual().n=Number(b.dataset.hmN);render();return;}
   if(b.dataset.hmE){const f=hmAtual(),e=b.dataset.hmE;f.e=f.e.includes(e)?f.e.filter(x=>x!==e):[...f.e,e];render();return;}

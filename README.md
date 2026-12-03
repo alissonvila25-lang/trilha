@@ -202,6 +202,12 @@ alternativa/backup; não é o endereço usado no dia a dia.
   preocupação e cuidados com o sono (leitura). *Liberar no app* por paciente (config.exercicios) faz aparecer a aba
   *Exercícios* no app; o que ela registra volta para o painel (tabela `exercicio_registros`, função
   `patient_registrar_exercicio`; até 40 registros por dia). Para incluir um exercício: `EXERCICIOS` em core.js.
+- **Mascote** (Link da paciente → *O que aparece no app dela*): bichinho-semente original que cresce com os dias em que ela
+  usa o app (atividade marcada, humor, exercício, questionário): semente, brotinho (1 dia), broto (3), mudinha (7), botão (14) e
+  florzinha (30). Registrou hoje = feliz; há até 2 dias = tranquilo; mais que isso = cochilando. Nunca pune: não perde fase nem
+  "adoece". Ela toca para ele falar e, em *Cuidar*, escolhe nome e cor (ficam só no celular dela, `trilha.mascote`). Sem banco
+  novo: usa o que o app já recebe. Some no Questionário e nas Cartas para não distrair. Desenho e regras: `mascoteSVG`,
+  `mascoteEstado` e `mascoteDias` em core.js.
 - **Modelo cognitivo** (Recursos): psicoeducação de 1º nível com um exemplo dela (situação → pensamento automático → emoção →
   comportamento/resposta fisiológica, com as setas de volta). Diagrama desenhado na hora; entra no *Imprimir / PDF*.
 - **Escalas** (Recursos): DASS-21 (Lovibond & Lovibond, domínio público; versão brasileira de Vignola & Tucci, 2014), PHQ-9 e
