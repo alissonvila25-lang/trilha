@@ -130,7 +130,7 @@ function notificar(agora){
   try{new Notification("Aniversário hoje",{body:n===1?"Hoje tem 1 aniversário. Veja em Aniversários, no painel.":"Hoje tem "+n+" aniversários. Veja em Aniversários, no painel.",tag:"aniv-"+hojeKey()});}catch(_){}
 }
 window.TrilhaAniversarios={
-  carregar,aviso,dispensar,hojeN,notificar,
+  carregar,aviso,dispensar,hojeN,notificar,proximos,carregado:()=>!!A.lista,
   html(){return '<div id="an-root" style="display:flex;flex-direction:column;gap:18px">'+conteudo()+'</div>';},
   mount(ctx){
     dispensar(); // abriu o calendário: o aviso de hoje já cumpriu o papel

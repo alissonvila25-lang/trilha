@@ -13,7 +13,7 @@ const S={
   tema:"cafe", // paleta escolhida em Cores (guardada na conta dela e na config de cada paciente)
   arq:new Set(), // pacientes arquivadas (ids, na conta dela: user_metadata.arquivados)
   verArq:false,railOpen:false,
-  vista:"lista",busca:"",filtro:"todas",horarios:{}, // Pacientes: lista (tela inicial) ou ficha; busca, filtro e o horário fixo de cada uma
+  vista:"lista",lib:"hoje",busca:"",filtro:"todas",horarios:{}, // Pacientes: lista (tela inicial) ou ficha; busca, filtro e o horário fixo de cada uma
   ativTab:"resumo", // Ativação comportamental: "resumo" (a trilha dela) ou "config" (Configurar)
   cota:null,cotaAviso:0 // uso da IA no mês {gasto, limite} (null = banco sem a tabela ainda) e o último aviso dado (80/100)
 };
@@ -127,7 +127,7 @@ async function addActivities(names){
 /* ---------- telas ---------- */
 // telas gerais, fora de uma paciente
 const FERRAMENTAS=[["lib","Biblioteca"],["consulta","Consulta clínica"],["criar","Criar com IA"],["agenda","Agenda"],["fin","Financeiro"],["aniv","Aniversários"],["cores","Cores"]];
-const telaDe=k=>k==="lib"?window.TrilhaLibrary:k==="consulta"?window.TrilhaConsulta:k==="cores"?CORES:k==="aniv"?window.TrilhaAniversarios:k==="fin"?window.TrilhaFinanceiro:k==="agenda"?window.TrilhaAgenda:window.TrilhaCriar;
+const telaDe=k=>k==="hoje"?window.TrilhaHoje:k==="lib"?window.TrilhaLibrary:k==="consulta"?window.TrilhaConsulta:k==="cores"?CORES:k==="aniv"?window.TrilhaAniversarios:k==="fin"?window.TrilhaFinanceiro:k==="agenda"?window.TrilhaAgenda:window.TrilhaCriar;
 // Cores: escolhe a paleta do painel e do app das pacientes; cada cartão é uma miniatura com as cores dele
 const CORES={
   html(){
@@ -150,6 +150,7 @@ const CORES={
 };
 /* Barra lateral: os botões que ficavam no topo viram ícones; os ⋯ abrem os nomes */
 const ICON_PATH={
+  hoje:'<path d="M4 11l8-7 8 7"/><path d="M6 9.5V20h12V9.5"/><path d="M10 20v-5h4v5"/>',
   seta:'<path d="M9 6l6 6-6 6"/>',
   voltar:'<path d="M15 6l-6 6 6 6"/>',
   busca:'<circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/>',
@@ -186,8 +187,8 @@ function peHTML(){
 function renderAbas(p){
   const ab=document.getElementById("abas");if(!ab)return;
   const a=(act,ic,l,on)=>'<button class="aba-btn" data-act="'+act+'" aria-pressed="'+!!on+'">'+icon(ic)+'<span>'+l+'</span></button>';
-  const noMenu=S.lib&&!["agenda","fin"].includes(S.lib);
-  ab.innerHTML=(S.secretaria?'':a("home","pacientes","Pacientes",!S.lib&&!S.railOpen))+a("agenda","agenda","Agenda",S.lib==="agenda"&&!S.railOpen)+a("fin","cifrao","Financeiro",S.lib==="fin"&&!S.railOpen)+
+  const noMenu=S.lib&&!["hoje","agenda","fin"].includes(S.lib);
+  ab.innerHTML=(S.secretaria?'':a("hoje","hoje","Hoje",S.lib==="hoje"&&!S.railOpen)+a("home","pacientes","Pacientes",!S.lib&&!S.railOpen))+a("agenda","agenda","Agenda",S.lib==="agenda"&&!S.railOpen)+a("fin","cifrao","Financeiro",S.lib==="fin"&&!S.railOpen)+
     '<button class="aba-btn" data-act="rail" aria-expanded="'+S.railOpen+'" aria-pressed="'+(noMenu&&!S.railOpen)+'">'+icon("grade")+'<span>Mais</span></button>';
 }
 function renderRail(p,nArq){
@@ -206,6 +207,7 @@ function renderRail(p,nArq){
       return it(k,FER_ICON[k],lab,S.lib===k).replace('<span class="rail-label">',n?'<i class="rail-badge" aria-hidden="true">'+n+'</i><span class="rail-label">':'<span class="rail-label">');
   };
   nav.innerHTML='<button class="rail-btn rail-toggle" data-act="rail" aria-expanded="'+S.railOpen+'" title="Fechar" aria-label="Fechar o menu">'+icon("mais")+'<span class="rail-label">Fechar</span></button>'+MARCA+
+    it("hoje","hoje","Hoje",S.lib==="hoje")+
     it("home","pacientes","Pacientes",!S.lib)+
     ferr("agenda")+ferr("fin")+'<span class="rail-sep" aria-hidden="true"></span>'+
     ["lib","consulta","criar","aniv","cores"].map(ferr).join("")+
@@ -338,23 +340,31 @@ function fichaCabHTML(p){
 // o endereço acompanha a tela (voltar do navegador e recarregar a página funcionam)
 function marcarEndereco(){
   if(S.secretaria)return;
-  const h=S.vista==="ficha"&&S.current&&!S.lib?"#paciente-"+S.current:S.lib?"":"#pacientes";
+  const h=S.lib?"#"+S.lib:S.vista==="ficha"&&S.current?"#paciente-"+S.current:"#pacientes";
   if(h&&location.hash!==h)history.pushState(null,"",h);
 }
-async function abrirPaciente(id){
+async function abrirPaciente(id,sec){
   if(S.dirty){T.toast(SALVE_CFG);return;}
   if(window.TrilhaCase.pending())window.TrilhaCase.flush();
   const mudou=S.current!==id;
   S.lib=false;S.creating=false;S.vista="ficha";S.current=id;
-  if(mudou){S.tab="caso";S.draft=null;S.confirm=null;S.importing=null;try{await loadDays();}catch(_){T.toast("Não consegui carregar o histórico.");}}
+  if(mudou){S.draft=null;S.confirm=null;S.importing=null;try{await loadDays();}catch(_){T.toast("Não consegui carregar o histórico.");}}
+  if(mudou||sec){S.tab="caso";if(sec)window.TrilhaCase.setSection(sec);}
   render();marcarEndereco();window.scrollTo(0,0);
 }
-window.addEventListener("popstate",()=>{
-  if(S.secretaria||document.getElementById("main").hidden)return;
-  const m=/^#paciente-(.+)$/.exec(location.hash);
-  if(m&&S.patients.some(x=>x.id===m[1]))abrirPaciente(m[1]);
-  else if(!S.dirty){S.lib=false;S.creating=false;S.vista="lista";render();}
-});
+// a tela que o endereço pede: #paciente-<id>, #pacientes, #hoje ou uma ferramenta (#agenda, #fin...); sem nada, Hoje
+async function irDoEndereco(){
+  const h=location.hash.slice(1),m=/^paciente-(.+)$/.exec(h);
+  if(m&&S.patients.some(x=>x.id===m[1])){await abrirPaciente(m[1]);return;}
+  if(S.dirty)return;
+  if(window.TrilhaCase.pending())window.TrilhaCase.flush();
+  S.creating=false;
+  if(h==="pacientes"){S.lib=false;S.vista="lista";}
+  else S.lib=h==="hoje"||FERRAMENTAS.some(([k])=>k===h)?h:"hoje";
+  render();
+  if(!location.hash)history.replaceState(null,"","#"+(S.lib||"pacientes"));
+}
+window.addEventListener("popstate",()=>{if(!S.secretaria&&!document.getElementById("main").hidden)irDoEndereco();});
 document.addEventListener("input",e=>{
   if(e.target.id!=="busca-pac")return;
   S.busca=e.target.value;const l=document.getElementById("pac-lista");if(l)l.innerHTML=linhasHTML();
@@ -370,7 +380,7 @@ function render(){
     const tela=telaDe(S.lib);
     main.innerHTML=html+tela.html();
     document.getElementById("app").classList.add("xwide");
-    tela.mount({sb,pacientes:naoArquivadas(),todas:S.patients,...(S.secretaria?{secretaria:true,dono:S.secretaria.dono,fin:S.secretaria.fin}:{})});
+    tela.mount({sb,pacientes:naoArquivadas(),todas:S.patients,horarios:S.horarios,...(S.secretaria?{secretaria:true,dono:S.secretaria.dono,fin:S.secretaria.fin}:{})});
     return;
   }
   const app=document.getElementById("app");
@@ -693,7 +703,12 @@ document.addEventListener("click",async e=>{
       S.creating=false;S.vista="lista";render();marcarEndereco();window.scrollTo(0,0);
       loadHorarios().then(()=>{if(S.vista==="lista"&&!S.lib&&!S.creating){const l=document.getElementById("pac-lista");if(l)l.innerHTML=linhasHTML();}});return;}
   }
-  if(ds.act==="abrir"){abrirPaciente(ds.arg);return;}
+  if(ds.act==="abrir"){abrirPaciente(ds.arg,ds.sec);return;}
+  if(ds.act==="hoje"){
+    if(S.dirty){T.toast(SALVE_CFG);return;}
+    if(!S.lib&&window.TrilhaCase.pending())window.TrilhaCase.flush();
+    S.lib="hoje";S.creating=false;render();marcarEndereco();window.scrollTo(0,0);return;
+  }
   if(ds.act==="filtro"){S.filtro=ds.arg;render();return;}
   if(ds.act==="ver-arq"){S.verArq=!S.verArq;render();T.toast(S.verArq?"As arquivadas aparecem no fim da lista de pacientes.":"Arquivadas escondidas da lista.");return;}
   if(ds.act==="arquivar"&&p){
@@ -742,7 +757,7 @@ document.addEventListener("click",async e=>{
   if(FERRAMENTAS.some(([k])=>k===ds.act)){
     if(S.dirty){T.toast(SALVE_CFG);return;}
     if(!S.lib&&window.TrilhaCase.pending())window.TrilhaCase.flush();
-    S.lib=S.lib===ds.act&&!S.secretaria?false:ds.act;S.creating=false;render();window.scrollTo(0,0);return;
+    S.lib=S.lib===ds.act&&!S.secretaria?false:ds.act;S.creating=false;render();marcarEndereco();window.scrollTo(0,0);return;
   }
   if(ds.act==="tema"){
     const id=T.temaValido(ds.arg);if(id===S.tema||S.busy)return;
@@ -964,7 +979,7 @@ async function showMain(){
   if(c){S.secretaria={dono:c.dono,fin:c.fin||{}};document.getElementById("pv-toggle").hidden=true;S.patients=(c.pacientes||[]).map(p=>({...p,config:T.normConfig({}),token:"",point_offset:0,celebrated:{}}));ordenar();S.lib="agenda";render();return;}
   await refresh();
   // endereço com a ficha de uma paciente (recarregou a página, ou voltou pelo navegador): abre direto nela
-  {const m=/^#paciente-(.+)$/.exec(location.hash);if(m&&S.patients.some(x=>x.id===m[1]))await abrirPaciente(m[1]);else history.replaceState(null,"","#pacientes");}
+  await irDoEndereco();
   loadCota();
   loadAniv();
 }
