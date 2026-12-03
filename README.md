@@ -123,6 +123,12 @@ alternativa/backup; não é o endereço usado no dia a dia.
   acima de zero primeiro; escalas respondidas no app e exercícios registrados nos últimos 7 dias; anamnese enviada pelo link e
   ainda não aplicada; lançamentos a receber até hoje), aniversários dos próximos 7 dias e os próximos dias. Cada item abre a
   ficha na parte certa. Só lê o que já existe (web/hoje.js); pacientes arquivadas ficam de fora.
+- **Agenda** (etapa 3): título grande com quantas sessões há no período e a navegação (‹ ›, *Hoje*). No Calendário, três
+  vistas: **Semana** (padrão no computador; segunda a domingo, grade de horários com a linha do agora; sessões, desmarcadas
+  apagadas, extras, bloqueios hachurados e compromissos do Google tracejados; o que não tem hora fica numa faixa em cima;
+  compromissos ao mesmo tempo ficam lado a lado), **Dia** (padrão no celular, com os dias da semana para escolher) e **Mês**
+  (o calendário de antes). Tocar numa sessão abre o mesmo quadro de antes (pagamento, WhatsApp, para retomar, desmarcar).
+  A vista escolhida fica guardada no aparelho (localStorage organizer-agenda-vista).
 - **Pacientes** (etapa 2a): a lista (busca pelo nome, sem acento; filtro Todas/Semanais/Quinzenais/
   Arquivadas; cada linha com o horário fixo da Agenda). *Nova paciente* fica no topo da lista. A ficha abre com o nome
   grande e o horário, as abas *Ficha* e *Link, app e cadastro* (editar, arquivar, excluir, link) e as partes numa coluna à

@@ -15,7 +15,10 @@ const A={sb:null,pacientes:[],ano:hoje0.getFullYear(),mes:hoje0.getMonth(),aba:"
   fin:{lanc:[],modos:{}}, // Financeiro: para mostrar na sessão se está paga
   bloq:[],semBloq:false,selBloq:null, // horários bloqueados (supervisão, almoço, folga…)
   notas:{}, // "Para retomar": a última nota de cada paciente, buscada ao abrir a sessão
-  dono:null,secretaria:false,uid:null,equipe:null,equipeErro:false}; // secretária: trabalha na agenda da psicóloga (dono); a psicóloga cadastra a equipe
+  dono:null,secretaria:false,uid:null,equipe:null,equipeErro:false, // secretária: trabalha na agenda da psicóloga (dono); a psicóloga cadastra a equipe
+  vista:"semana",dia:null}; // Calendário: semana (com os horários), dia ou mês; o dia à vista (a semana é a dele)
+const VISTA_KEY="organizer-agenda-vista";
+try{const v=localStorage.getItem(VISTA_KEY);A.vista=v==="semana"||v==="dia"||v==="mes"?v:(innerWidth<700?"dia":"semana");}catch(_){A.vista=innerWidth<700?"dia":"semana";}
 const ICALJS="https://cdn.jsdelivr.net/npm/ical.js@1.5.0/build/ical.min.js";
 const funcao=()=>window.TRILHA_CONFIG.SUPABASE_URL+"/functions/v1/agenda";
 const linkSessoes=()=>A.cfg.feed_token?funcao()+"?t="+A.cfg.feed_token:"";
@@ -320,6 +323,83 @@ function chipHTML(s){
     (s.hora?'<span class="ag-hora">'+esc(s.hora)+'</span> ':'')+'<span data-pv>'+esc(nome)+'</span>'+(s.noGoogle?'<span class="ag-g-tem" title="Também está na sua agenda do Google">G</span>':'')+
     (!s.desmarcada&&pg.st?'<span class="ag-pg '+pg.st+'" title="'+esc(pg.txt)+'"><span class="sr-txt">'+(pg.st==="pago"?"paga":"a receber")+'</span></span>':'')+'</button>';
 }
+/* ---------- Semana e Dia: as sessões numa grade de horários (como no Google Agenda), com a linha do "agora" ----------
+   A semana começa na segunda. Sessão sem hora, compromisso do dia todo e bloqueio sem hora ficam numa faixa em cima. */
+const HPX=48,DIAS_CURTO=["dom","seg","ter","qua","qui","sex","sáb"];
+const segundaDe=k=>{const d=T.keyDate(k);return T.shiftKey(k,-((d.getDay()+6)%7));};
+const diaAtual=()=>A.dia||T.todayKey();
+const diasVisiveis=()=>A.vista==="dia"?[diaAtual()]:Array.from({length:7},(_,i)=>T.shiftKey(segundaDe(diaAtual()),i));
+// as sessões (com as desmarcadas) entre duas datas, de um ou mais meses
+function sessoesDe(ini,fim){
+  const out=[];let a=Number(ini.slice(0,4)),m=Number(ini.slice(5,7))-1;
+  for(let g=0;g<3&&key(a,m,1)<=fim;g++){out.push(...sessoesDoMes(A.horarios,A.excecoes,a,m).filter(s=>s.data>=ini&&s.data<=fim));m++;if(m>11){m=0;a++;}}
+  return out;
+}
+function tituloPeriodo(){
+  const ds=diasVisiveis(),f=k=>T.keyDate(k).toLocaleDateString("pt-BR",{day:"numeric",month:"short"}).replace(".","");
+  if(A.vista==="mes")return nomeMes()+" de "+A.ano;
+  if(A.vista==="dia")return T.keyDate(ds[0]).toLocaleDateString("pt-BR",{weekday:"long",day:"numeric",month:"short"}).replace(".","");
+  return f(ds[0])+" – "+f(ds[6]);
+}
+function navHTML(){
+  if(A.aba!=="mes")return "";
+  const passo=A.vista==="mes"?"mes":A.vista==="dia"?"dia":"sem",nome=A.vista==="mes"?"Mês":A.vista==="dia"?"Dia":"Semana";
+  const noHoje=A.vista==="mes"?A.ano===hoje0.getFullYear()&&A.mes===hoje0.getMonth():diasVisiveis().includes(T.todayKey());
+  return '<div class="ag-ctl"><button class="icon-btn ag-nav" data-ag="'+passo+'" data-arg="-1" aria-label="'+nome+' anterior">‹</button><b class="ag-tit" aria-live="polite">'+esc(tituloPeriodo())+'</b>'+
+    '<button class="icon-btn ag-nav" data-ag="'+passo+'" data-arg="1" aria-label="'+(nome==="Semana"?"Próxima semana":"Próximo "+nome.toLowerCase())+'">›</button>'+
+    (noHoje?'':'<button class="btn ghost cx-small" data-ag="ir-hoje">Hoje</button>')+'</div>';
+}
+function vistaHTML(){
+  return '<div class="ag-barra"><div class="seg" role="group" aria-label="Ver por">'+[["semana","Semana"],["dia","Dia"],["mes","Mês"]].map(([k,l])=>
+    '<button type="button" data-ag="vista" data-arg="'+k+'" aria-pressed="'+(A.vista===k)+'">'+l+'</button>').join("")+'</div>'+
+    (Object.keys(A.horarios).length||A.excecoes.length?'<p class="hint ag-leg"><span class="ag-pg pago"></span> paga <span class="ag-pg receber"></span> a receber'+(A.bloq.length?' <span class="ag-bloq-leg"></span> bloqueado':'')+(A.cfg.google_url?' <span class="ag-g-leg"></span> Google':'')+'</p>':'')+'</div>';
+}
+// lugar de cada compromisso na coluna: os que se sobrepõem ficam lado a lado
+function faixas(evs){
+  const fim=[];evs.sort((a,b)=>a.ini-b.ini||b.fim-a.fim).forEach(e=>{let i=fim.findIndex(f=>f<=e.ini);if(i<0){i=fim.length;fim.push(0);}fim[i]=e.fim;e.lane=i;});
+  evs.forEach(e=>{e.lanes=Math.max(1,...evs.filter(o=>o.ini<e.fim&&e.ini<o.fim).map(o=>o.lane+1));});
+  return evs;
+}
+function semanaHTML(){
+  const ds=diasVisiveis(),hoje=T.todayKey(),dur=Number(A.cfg.duracao)||50,ss=sessoesDe(ds[0],ds[ds.length-1]);
+  const gs=A.gcal?googleEntre(T.keyDate(ds[0]),T.keyDate(T.shiftKey(ds[ds.length-1],1))):[];
+  const porDia=Object.fromEntries(ds.map(k=>{
+    const lista=ss.filter(s=>s.data===k),g=juntar(lista,gs.filter(x=>x.data===k)),bl=bloqDoDia(k);
+    const comHora=[...lista.filter(s=>s.hora).map(s=>({t:"s",s,ini:minutos(s.hora),fim:minutos(s.hora)+dur})),
+      ...g.filter(x=>x.hora).map(x=>({t:"g",g:x,ini:minutos(x.hora),fim:minutos(x.hora)+60})),
+      ...bl.filter(b=>b.hora_ini).map(b=>({t:"b",b,ini:minutos(b.hora_ini),fim:b.hora_fim?minutos(b.hora_fim):minutos(b.hora_ini)+60}))];
+    const semHora=[...bl.filter(b=>!b.hora_ini).map(b=>({t:"b",b})),...lista.filter(s=>!s.hora).map(s=>({t:"s",s})),...g.filter(x=>!x.hora).map(x=>({t:"g",g:x}))];
+    return [k,{comHora:faixas(comHora),semHora}];
+  }));
+  const todos=Object.values(porDia).flatMap(x=>x.comHora);
+  const INI=Math.max(0,Math.min(7,...todos.map(e=>Math.floor(e.ini/60)))),FIM=Math.min(24,Math.max(21,...todos.map(e=>Math.ceil(e.fim/60))));
+  const topo=Math.max(...Object.values(porDia).map(x=>x.semHora.length));
+  const agora=new Date(),nAgora=agora.getHours()*60+agora.getMinutes();
+  const bloco=(e,k)=>{
+    const st='top:'+((e.ini-INI*60)/60*HPX)+'px;height:'+Math.max(24,(e.fim-e.ini)/60*HPX-3)+'px;left:calc('+(e.lane/e.lanes*100)+'% + 3px);width:calc('+(100/e.lanes)+'% - 6px)';
+    const curto=e.fim-e.ini<45?" curto":"";
+    if(e.t==="s"){const s=e.s,sel=A.sel&&A.sel.patient_id===s.patient_id&&A.sel.data===s.data&&A.sel.tipo===s.tipo,pg=pagamento(s);
+      return '<button class="ag-ev s'+curto+(s.desmarcada?" desmarcada":"")+(s.tipo==="extra"?" extra":"")+'" style="'+st+'" data-ag="sel" data-p="'+esc(s.patient_id)+'" data-d="'+s.data+'" data-t="'+s.tipo+'" aria-pressed="'+!!sel+'">'+
+        '<span class="ag-hora num">'+esc(s.hora)+(!s.desmarcada&&pg.st?' <span class="ag-pg '+pg.st+'" title="'+esc(pg.txt)+'"></span>':'')+(s.noGoogle?' <span class="ag-g-tem" title="Também está na sua agenda do Google">G</span>':'')+'</span><b data-pv>'+esc(nomeDe(s.patient_id))+'</b>'+(s.desmarcada?'<i>desmarcada</i>':s.tipo==="extra"?'<i>extra</i>':'')+'</button>';}
+    if(e.t==="b"){const sel=A.selBloq&&A.selBloq.id===e.b.id&&A.selBloq.data===k;
+      return '<button class="ag-ev b'+curto+'" style="'+st+'" data-ag="bloq-sel" data-id="'+esc(e.b.id)+'" data-d="'+k+'" aria-pressed="'+!!sel+'"><span class="ag-hora num">'+esc(bloqHora(e.b))+'</span><b>'+esc(e.b.motivo||"Bloqueado")+'</b></button>';}
+    return '<span class="ag-ev g'+curto+(e.g.pid?" pac":"")+'" style="'+st+'"'+(e.g.pid?' title="Sessão só na agenda do Google"':'')+'><span class="ag-hora num">'+esc(e.g.hora)+'</span><b data-pv>'+esc(e.g.titulo)+'</b></span>';
+  };
+  const linhaDia=(x,k)=>x.t==="b"?'<button class="ag-dia-todo b" data-ag="bloq-sel" data-id="'+esc(x.b.id)+'" data-d="'+k+'">'+esc(x.b.motivo||"Bloqueado")+' · dia todo</button>'
+    :x.t==="s"?'<button class="ag-dia-todo s'+(x.s.desmarcada?" desmarcada":"")+'" data-ag="sel" data-p="'+esc(x.s.patient_id)+'" data-d="'+x.s.data+'" data-t="'+x.s.tipo+'"><span data-pv>'+esc(nomeDe(x.s.patient_id))+'</span> · sem hora</button>'
+    :'<span class="ag-dia-todo g"><span data-pv>'+esc(x.g.titulo)+'</span></span>';
+  const seletor=A.vista==="dia"?'<div class="ag-dias-sel">'+Array.from({length:7},(_,i)=>T.shiftKey(segundaDe(diaAtual()),i)).map(k=>{const n=sessoesDe(k,k).filter(s=>!s.desmarcada).length;
+    return '<button data-ag="ir-dia" data-arg="'+k+'" aria-pressed="'+(k===diaAtual())+'" class="'+(k===hoje?"hoje":"")+'"><span>'+DIAS_CURTO[T.keyDate(k).getDay()]+'</span><b class="num">'+T.keyDate(k).getDate()+'</b><i class="sem-n">'+Array.from({length:Math.min(n,5)},()=>'<em></em>').join("")+'</i></button>';}).join("")+'</div>':'';
+  return seletor+'<div class="ag-sem-box"><div class="ag-semana'+(A.vista==="dia"?" um":"")+'" style="--cols:'+ds.length+'">'+
+    '<div class="ag-horas"><div class="ag-col-cab"></div>'+(topo?'<div class="ag-dia-faixa" style="height:'+(topo*26+6)+'px"></div>':'')+
+      Array.from({length:FIM-INI},(_,h)=>'<span style="height:'+HPX+'px" class="num">'+String(INI+h).padStart(2,"0")+':00</span>').join("")+'</div>'+
+    ds.map(k=>{const d=T.keyDate(k),x=porDia[k];
+      return '<div class="ag-col'+(k===hoje?" hoje":"")+'"><div class="ag-col-cab"><span>'+DIAS_CURTO[d.getDay()]+'</span><b class="num">'+d.getDate()+'</b></div>'+
+        (topo?'<div class="ag-dia-faixa" style="height:'+(topo*26+6)+'px">'+x.semHora.map(y=>linhaDia(y,k)).join("")+'</div>':'')+
+        '<div class="ag-col-corpo" style="height:'+(FIM-INI)*HPX+'px;background-size:100% '+HPX+'px">'+x.comHora.map(e=>bloco(e,k)).join("")+
+        (k===hoje&&nAgora>=INI*60&&nAgora<FIM*60?'<span class="ag-agora" style="top:'+((nAgora-INI*60)/60*HPX)+'px" aria-hidden="true"></span>':'')+'</div></div>';
+    }).join("")+'</div></div>';
+}
 function mesHTML(){
   const ss=sessoesDoMes(A.horarios,A.excecoes,A.ano,A.mes),ini=new Date(A.ano,A.mes,1).getDay(),ult=new Date(A.ano,A.mes+1,0).getDate(),hoje=T.todayKey();
   const porDia={},gDia={};ss.forEach(s=>{(porDia[s.data]=porDia[s.data]||[]).push(s);});
@@ -335,13 +415,13 @@ function mesHTML(){
     cel+='<div class="ag-dia'+(k===hoje?" hoje":"")+(lista.length||gs.length||bl.length?"":" sem")+'"><span class="ag-num">'+d+'<span class="ag-sem"> · '+SEMANA[new Date(A.ano,A.mes,d).getDay()]+'</span></span>'+bl.map(b=>bloqChip(b,k)).join("")+lista.map(chipHTML).join("")+
       gs.map(g=>'<span class="ag-google'+(g.pid?" pac":"")+'"'+(g.pid?' title="Sessão só na agenda do Google"':'')+'>'+(g.hora?'<span class="ag-hora">'+esc(g.hora)+'</span> ':'')+'<span data-pv>'+esc(g.titulo)+'</span></span>').join("")+'</div>';
   }
-  return (Object.keys(A.horarios).length||A.excecoes.length?'<p class="hint">'+(n===1?"1 sessão":n+" sessões")+' em '+nomeMes()+'. Toque numa sessão para desmarcar.</p>'
+  return (Object.keys(A.horarios).length||A.excecoes.length?'<p class="hint">'+(A.vista==="mes"?(n===1?"1 sessão":n+" sessões")+' em '+nomeMes()+'. ':'')+'Toque numa sessão para ver o pagamento, pedir confirmação ou desmarcar.</p>'
       :'<div class="fin-aviso"><span>Cadastre o horário de cada paciente para as sessões aparecerem aqui.</span><button class="btn cx-small" data-ag="aba" data-arg="horarios">Cadastrar horários</button></div>')+
     (A.cfg.google_url?'<p class="hint ag-g-status">'+(A.gCarregando?'Lendo a sua agenda do Google…':A.gErro?esc(A.gErro)+' <button class="linkish" data-ag="g-ler">Tentar de novo</button>':'<span class="ag-g-leg"></span> Em cinza, os compromissos da sua agenda do Google.'+(juntas?' As sessões que também estão lá têm a marca <span class="ag-g-tem">G</span> e aparecem uma vez só.':'')+' <button class="linkish" data-ag="g-ler">Atualizar</button>')+'</p>':'')+
     (sug.length?'<div class="fin-aviso"><span>Achei na sua agenda do Google o horário de '+(sug.length===1?'1 paciente que ainda não está':sug.length+' pacientes que ainda não estão')+' nos Horários fixos.</span><button class="btn cx-small" data-ag="aba" data-arg="horarios">Ver e cadastrar</button></div>':'')+
-    selHTML()+bloqSelHTML()+
-    (Object.keys(A.horarios).length||A.excecoes.length?'<p class="hint ag-leg"><span class="ag-pg pago"></span> paga <span class="ag-pg receber"></span> a receber (do Financeiro)'+(A.bloq.length?' <span class="ag-bloq-leg"></span> horário bloqueado':'')+'</p>':'')+
-    '<div class="ag-grade"><div class="ag-cab" aria-hidden="true">'+SEMANA.map(x=>'<span>'+x.slice(0,3)+'</span>').join("")+'</div><div class="ag-dias">'+cel+'</div></div>'+extraHTML()+bloqFormHTML();
+    selHTML()+bloqSelHTML()+vistaHTML()+
+    (A.vista!=="mes"?semanaHTML()+extraHTML()+bloqFormHTML():'')+(A.vista!=="mes"?'':
+    '<div class="ag-grade"><div class="ag-cab" aria-hidden="true">'+SEMANA.map(x=>'<span>'+x.slice(0,3)+'</span>').join("")+'</div><div class="ag-dias">'+cel+'</div></div>'+extraHTML()+bloqFormHTML());
 }
 function selHTML(){
   const s=A.sel;if(!s)return "";
@@ -419,8 +499,10 @@ function conteudo(){
   if(A.semTabela)return '<section class="panel"><h3>Agenda</h3><p class="hint">Falta preparar o banco de dados: rode o arquivo supabase/schema.sql no SQL Editor do Supabase e abra esta tela de novo.</p></section>';
   if(A.erro)return '<section class="panel"><h3>Agenda</h3><p class="hint">Não consegui carregar. Confira a internet.</p></section>';
   if(!A.carregado)return '<section class="panel"><h3>Agenda</h3><p class="hint">Carregando…</p></section>';
-  return '<section class="panel"><div class="fin-topo"><h3>Agenda</h3>'+
-      (A.aba==="mes"?'<div class="fin-nav"><button class="btn ghost cx-small" data-ag="mes" data-arg="-1" aria-label="Mês anterior">‹</button><b aria-live="polite">'+nomeMes()+' de '+A.ano+'</b><button class="btn ghost cx-small" data-ag="mes" data-arg="1" aria-label="Próximo mês">›</button></div>':'')+'</div>'+
+  const nSem=A.aba==="mes"&&A.vista!=="mes"?(()=>{const ds=diasVisiveis();return sessoesDe(ds[0],ds[ds.length-1]).filter(s=>!s.desmarcada).length;})():null;
+  const sobre=nSem==null?(A.secretaria?"Agenda da psicóloga":"Sessões, horários fixos e Google"):nSem+(nSem===1?" sessão":" sessões")+(A.vista==="dia"?" neste dia":" nesta semana");
+  return '<header class="cab cab-linha ag-cab-tela"><div><p class="sobre">'+esc(sobre)+'</p><h1 class="titulo">Agenda</h1></div>'+navHTML()+'</header>'+
+    '<section class="panel">'+
     '<div class="tabs" role="tablist">'+[["mes","Calendário"],["horarios","Horários fixos"],...(A.secretaria?[]:[["google","Google Agenda"],["equipe","Secretária"]])].map(([k,l])=>'<button class="tab" role="tab" data-ag="aba" data-arg="'+k+'" aria-selected="'+(A.aba===k)+'">'+l+'</button>').join("")+'</div>'+
     (A.aba==="horarios"?horariosHTML():A.aba==="google"&&!A.secretaria?googleHTML():A.aba==="equipe"&&!A.secretaria?equipeHTML():mesHTML())+'</section>';
 }
@@ -431,6 +513,18 @@ document.addEventListener("click",async e=>{
   const b=e.target.closest("[data-ag]");if(!b||A.busy)return;
   const act=b.dataset.ag,arg=b.dataset.arg;
   if(act==="mes"){const d=new Date(A.ano,A.mes+Number(arg),1);A.ano=d.getFullYear();A.mes=d.getMonth();A.sel=null;A.selBloq=null;pintar();return;}
+  if(act==="sem"||act==="dia"||act==="ir-dia"||act==="ir-hoje"){
+    A.dia=act==="ir-hoje"?null:act==="ir-dia"?arg:T.shiftKey(diaAtual(),Number(arg)*(act==="sem"?7:1));
+    const d=T.keyDate(diaAtual());if(act==="ir-hoje"){A.ano=hoje0.getFullYear();A.mes=hoje0.getMonth();}else{A.ano=d.getFullYear();A.mes=d.getMonth();}
+    A.sel=null;A.selBloq=null;pintar();return;
+  }
+  if(act==="vista"){
+    A.vista=arg;try{localStorage.setItem(VISTA_KEY,arg);}catch(_){}
+    // o mês segue o dia à vista (e a semana, o mês aberto, se for o mês de hoje fica hoje)
+    if(arg==="mes"){const d=T.keyDate(diaAtual());A.ano=d.getFullYear();A.mes=d.getMonth();}
+    else if(!(A.ano===hoje0.getFullYear()&&A.mes===hoje0.getMonth())&&!(A.dia&&T.keyDate(A.dia).getMonth()===A.mes))A.dia=key(A.ano,A.mes,1);
+    A.sel=null;A.selBloq=null;pintar();return;
+  }
   if(act==="aba"){A.aba=arg;A.sel=null;pintar();return;}
   if(act==="fechar"){A.sel=null;A.selBloq=null;pintar();return;}
   if(act==="equipe-tirar"&&!A.secretaria){
@@ -453,7 +547,7 @@ document.addEventListener("click",async e=>{
     return;
   }
   if(act==="sel"){
-    const s=sessoesDoMes(A.horarios,A.excecoes,A.ano,A.mes).find(x=>x.patient_id===b.dataset.p&&x.data===b.dataset.d&&x.tipo===b.dataset.t);
+    const dd=b.dataset.d,s=sessoesDoMes(A.horarios,A.excecoes,Number(dd.slice(0,4)),Number(dd.slice(5,7))-1).find(x=>x.patient_id===b.dataset.p&&x.data===dd&&x.tipo===b.dataset.t);
     A.sel=s||null;A.selBloq=null;if(s&&!A.secretaria)carregaNota(s.patient_id);pintar();return;
   }
   const s=A.sel;
