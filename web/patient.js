@@ -455,6 +455,8 @@ function render(){
   document.getElementById("tabs").hidden=abas.length<2; // uma aba só, ou nada: sem barra de abas
   ["score","nudge"].forEach(id=>{document.getElementById(id).style.display=trilha&&(S.tab==="hoje"||S.tab==="premios")?"":"none";});
   document.getElementById("hello").textContent=S.name?"Olá, "+S.name:"Programa de reforço";
+  const TIT={hoje:"Atividades",premios:"Reforçadores",humor:"Como você está?",cartas:(S.config.cartas&&S.config.cartas.nome)||"Cartas",escalas:"Questionário",exercicios:"Materiais"};
+  document.getElementById("titulo-aba").textContent=abas.length?TIT[S.tab]||"Organizer Clinica":"Organizer Clinica";
   document.getElementById("score").innerHTML=T.scoreHTML(S.config,S.days,S.offset);
   document.getElementById("nudge").innerHTML=T.nudgeHTML(S.config,total);
   document.querySelectorAll(".tab").forEach(b=>b.setAttribute("aria-selected",String(b.dataset.tab===S.tab)));

@@ -31,6 +31,8 @@ web/                  site estático (o que vai para a Vercel; Root Directory do
   admin.html, admin.js     painel da psicóloga
   core.js, app.css         regras de pontuação, telas e comemorações compartilhadas
   hoje.js                  tela Hoje (inicial): próxima sessão, linha do dia, o que pede atenção, aniversários, próximos dias
+  app-novo.css             visual novo do app da paciente (html.app): letras do painel, nome da aba em título grande, abas
+                           embaixo com ícones; sempre claro
   painel.css               visual novo do painel (html.painel): cores da paleta por --t-*, fundo claro/escuro/igual ao
                            aparelho (html[data-fundo]), letras Bricolage Grotesque + Geist, menu lateral e abas do celular
   sw.js, manifest.webmanifest, icons/   PWA (instalação e uso sem internet)
@@ -133,6 +135,9 @@ alternativa/backup; não é o endereço usado no dia a dia.
   em tipografia grande, sem caixas, com uma linha de contexto cada; as abas e o que há nelas continuam como antes.
 - **Ferramentas** (etapa 5): Biblioteca, Consulta clínica, Criar com IA, Aniversários e Cores com o mesmo cabeçalho (frase curta
   e título grande; `CAB_FERR` em admin.js); em Cores, as seções Fundo e Paleta.
+- **App da paciente** (etapa 6): as mesmas letras do painel, "Olá, nome" e o nome da aba em título grande, cartões lisos,
+  pontos em número grande e as abas embaixo, com ícones, como num app de celular. Continua sempre claro. O service worker
+  (sw.js, cache trilha-v2) guarda também o app-novo.css.
 - **Pacientes** (etapa 2a): a lista (busca pelo nome, sem acento; filtro Todas/Semanais/Quinzenais/
   Arquivadas; cada linha com o horário fixo da Agenda). *Nova paciente* fica no topo da lista. A ficha abre com o nome
   grande e o horário, as abas *Ficha* e *Link, app e cadastro* (editar, arquivar, excluir, link) e as partes numa coluna à

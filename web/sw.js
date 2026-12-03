@@ -1,7 +1,7 @@
 /* Guarda os arquivos do app para abrir sem internet. Os dados vêm do Supabase (não passam por aqui). */
-const CACHE = "trilha-v1";
+const CACHE = "trilha-v2";
 const SHELL = [
-  "./", "index.html", "app.css", "core.js", "patient.js", "config.js",
+  "./", "index.html", "app.css", "app-novo.css", "core.js", "patient.js", "config.js",
   "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png", "icons/apple-touch-icon.png"
 ];
 
