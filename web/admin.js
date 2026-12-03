@@ -13,6 +13,7 @@ const S={
   tema:"cafe", // paleta escolhida em Cores (guardada na conta dela e na config de cada paciente)
   arq:new Set(), // pacientes arquivadas (ids, na conta dela: user_metadata.arquivados)
   verArq:false,railOpen:false,
+  vista:"lista",busca:"",filtro:"todas",horarios:{}, // Pacientes: lista (tela inicial) ou ficha; busca, filtro e o horário fixo de cada uma
   ativTab:"resumo", // Ativação comportamental: "resumo" (a trilha dela) ou "config" (Configurar)
   cota:null,cotaAviso:0 // uso da IA no mês {gasto, limite} (null = banco sem a tabela ainda) e o último aviso dado (80/100)
 };
@@ -50,7 +51,13 @@ async function loadDays(){
 async function refresh(){
   if(S.secretaria){await loadSecretaria();render();return;}
   try{await loadPatients();await loadDays();}catch(e){T.toast("Não consegui carregar os dados. Confira a internet.");}
+  await loadHorarios();
   render();
+}
+// horário fixo de cada paciente (da Agenda), para a lista e o cabeçalho da ficha; sem a tabela, fica sem
+async function loadHorarios(){
+  try{const {data,error}=await sb.from("agenda_horarios").select("patient_id,frequencia,inicio,hora");
+    if(!error){S.horarios={};(data||[]).forEach(h=>{S.horarios[h.patient_id]=h;});}}catch(_){}
 }
 /* Secretária: a conta dela está cadastrada (pelo e-mail) na equipe de uma psicóloga. Vê só a Agenda e o Financeiro dela;
    as pacientes (nome e celular) vêm de secretaria_contexto(). Quem não é secretária recebe null e segue normal. */
@@ -143,6 +150,9 @@ const CORES={
 };
 /* Barra lateral: os botões que ficavam no topo viram ícones; os ⋯ abrem os nomes */
 const ICON_PATH={
+  seta:'<path d="M9 6l6 6-6 6"/>',
+  voltar:'<path d="M15 6l-6 6 6 6"/>',
+  busca:'<circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/>',
   sol:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
   lua:'<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/>',
   grade:'<rect x="4" y="4" width="6" height="6" rx="1.5"/><rect x="14" y="4" width="6" height="6" rx="1.5"/><rect x="4" y="14" width="6" height="6" rx="1.5"/><rect x="14" y="14" width="6" height="6" rx="1.5"/>',
@@ -197,9 +207,6 @@ function renderRail(p,nArq){
   };
   nav.innerHTML='<button class="rail-btn rail-toggle" data-act="rail" aria-expanded="'+S.railOpen+'" title="Fechar" aria-label="Fechar o menu">'+icon("mais")+'<span class="rail-label">Fechar</span></button>'+MARCA+
     it("home","pacientes","Pacientes",!S.lib)+
-    it("new","novo","Nova paciente")+
-    (p?it("edit-patient","editar","Editar, arquivar ou excluir"):"")+
-    (nArq?it("ver-arq","arquivo","Arquivadas ("+nArq+")",S.verArq):"")+
     ferr("agenda")+ferr("fin")+'<span class="rail-sep" aria-hidden="true"></span>'+
     ["lib","consulta","criar","aniv","cores"].map(ferr).join("")+
     '<span class="rail-fim"></span>'+cotaHTML()+'<div class="rail-pe">'+peHTML()+it("refresh","atualizar","Atualizar")+it("logout","sair","Sair").replace('class="rail-btn"','class="rail-btn rail-sair"')+'</div>';
@@ -285,18 +292,80 @@ async function loadAniv(){
   if(el)el.outerHTML=html;
   else if(html&&!S.lib){const t=document.querySelector("#main .topbar");if(t)t.insertAdjacentHTML("afterend",html);}
 }
+/* ---------- Pacientes: a lista é a tela inicial; cada linha abre a ficha (o endereço guarda qual) ---------- */
+const DIAS_PL=["domingos","segundas","terças","quartas","quintas","sextas","sábados"];
+const CORES_AV=["#3A6884","#8F6650","#56704E","#6A5899","#9C5166","#4A5663","#7A5F00","#5C3A28"];
+function avatar(p,s){
+  const ini=privado()?"•":String(p.name||"?").trim().split(/\s+/).filter(Boolean).map(w=>w[0]).slice(0,2).join("").toUpperCase()||"?";
+  let h=0;for(const c of String(p.id))h=(h*31+c.charCodeAt(0))>>>0;
+  return '<span class="avatar" aria-hidden="true" style="width:'+s+'px;height:'+s+'px;font-size:'+Math.round(s*.36)+'px;background:'+CORES_AV[h%CORES_AV.length]+'">'+T.esc(ini)+'</span>';
+}
+function horarioTxt(id){
+  const h=S.horarios[id];if(!h||!h.inicio)return "";
+  return DIAS_PL[T.keyDate(String(h.inicio).slice(0,10)).getDay()]+(h.hora?", "+String(h.hora).slice(0,5):"")+" · "+(h.frequencia||"semanal");
+}
+function desdeTxt(p){const d=new Date(p.created_at);return isNaN(d)?"":"desde "+d.toLocaleDateString("pt-BR",{month:"short",year:"numeric"}).replace(/\./g,"").replace(" de "," ");}
+const FILTROS=[["todas","Todas"],["semanal","Semanais"],["quinzenal","Quinzenais"],["arq","Arquivadas"]];
+function filtradas(){
+  const f=S.filtro,q=T.normNome(S.busca);
+  return S.patients.filter(x=>f==="arq"?arquivada(x):!arquivada(x)&&(f==="todas"||(S.horarios[x.id]&&S.horarios[x.id].frequencia===f)))
+    .filter(x=>!q||T.normNome(x.name).includes(q));
+}
+function linhasHTML(){
+  const l=filtradas();
+  if(!l.length)return '<li class="vazio-msg">'+(S.busca.trim()?"Ninguém com esse nome.":S.filtro==="arq"?"Nenhuma paciente arquivada.":"Ninguém aqui ainda.")+'</li>';
+  return l.map(x=>'<li><button class="pac-linha" data-act="abrir" data-arg="'+T.esc(x.id)+'">'+avatar(x,44)+
+    '<span class="pac-nome"><b data-pv>'+T.esc(x.name)+'</b><span>'+T.esc(horarioTxt(x.id)||"Sem horário fixo na Agenda")+'</span></span>'+
+    '<span class="pac-meta">'+(arquivada(x)?'<span class="tag">arquivada</span>':'')+'<span class="pac-quando">'+T.esc(desdeTxt(x))+'</span></span>'+icon("seta")+'</button></li>').join("");
+}
+function listaHTML(){
+  const ativas=S.patients.filter(x=>!arquivada(x)).length,nArq=S.patients.length-ativas;
+  return '<header class="cab cab-linha"><div><p class="sobre">'+(ativas?ativas+" em acompanhamento":"Nenhuma paciente ainda")+'</p><h1 class="titulo">Pacientes</h1></div>'+
+      '<button class="btn" data-act="new">'+icon("novo")+' Nova paciente</button></header>'+
+    window.TrilhaAniversarios.aviso()+
+    (S.patients.length?'<div class="filtros"><label class="busca">'+icon("busca")+'<input type="search" id="busca-pac" value="'+T.esc(S.busca)+'" placeholder="Buscar pelo nome" aria-label="Buscar paciente" autocomplete="off"></label>'+
+      '<div class="seg" role="group" aria-label="Filtrar">'+FILTROS.filter(([k])=>k!=="arq"||nArq).map(([k,l])=>'<button type="button" data-act="filtro" data-arg="'+k+'" aria-pressed="'+(S.filtro===k)+'">'+l+(k==="arq"?" ("+nArq+")":"")+'</button>').join("")+'</div></div>'+
+      '<ul class="pac-lista" id="pac-lista">'+linhasHTML()+'</ul>'
+      :'<div class="panel"><p>Comece cadastrando a primeira paciente: ela ganha um link próprio para o app.</p><div class="btns"><button class="btn" data-act="new">Nova paciente</button></div></div>');
+}
+function fichaCabHTML(p){
+  const sub=[horarioTxt(p.id)||"sem horário fixo",desdeTxt(p)].filter(Boolean).join(" · ");
+  return '<button class="voltar" data-act="home">'+icon("voltar")+'Pacientes</button>'+
+    '<div class="fx-cab"><div class="fx-linha">'+avatar(p,52)+'<div class="fx-txt"><h1 class="fx-nome" data-pv>'+T.esc(p.name)+'</h1><p class="fx-sub">'+T.esc(sub)+'</p></div></div>'+
+    '<div class="tabs fx-abas" role="tablist">'+[["caso","Ficha"],["acesso","Link, app e cadastro"]].map(([k,l])=>
+      '<button class="tab" role="tab" data-tab="'+k+'" aria-selected="'+(S.tab===k)+'">'+l+'</button>').join("")+'</div></div>';
+}
+// o endereço acompanha a tela (voltar do navegador e recarregar a página funcionam)
+function marcarEndereco(){
+  if(S.secretaria)return;
+  const h=S.vista==="ficha"&&S.current&&!S.lib?"#paciente-"+S.current:S.lib?"":"#pacientes";
+  if(h&&location.hash!==h)history.pushState(null,"",h);
+}
+async function abrirPaciente(id){
+  if(S.dirty){T.toast(SALVE_CFG);return;}
+  if(window.TrilhaCase.pending())window.TrilhaCase.flush();
+  const mudou=S.current!==id;
+  S.lib=false;S.creating=false;S.vista="ficha";S.current=id;
+  if(mudou){S.tab="caso";S.draft=null;S.confirm=null;S.importing=null;try{await loadDays();}catch(_){T.toast("Não consegui carregar o histórico.");}}
+  render();marcarEndereco();window.scrollTo(0,0);
+}
+window.addEventListener("popstate",()=>{
+  if(S.secretaria||document.getElementById("main").hidden)return;
+  const m=/^#paciente-(.+)$/.exec(location.hash);
+  if(m&&S.patients.some(x=>x.id===m[1]))abrirPaciente(m[1]);
+  else if(!S.dirty){S.lib=false;S.creating=false;S.vista="lista";render();}
+});
+document.addEventListener("input",e=>{
+  if(e.target.id!=="busca-pac")return;
+  S.busca=e.target.value;const l=document.getElementById("pac-lista");if(l)l.innerHTML=linhasHTML();
+});
+
 function render(){
   const main=document.getElementById("main");
   if(S.secretaria&&S.lib!=="agenda"&&S.lib!=="fin")S.lib="agenda"; // a secretária só tem a Agenda e o Financeiro
   const p=cur();
-  const opt=(x,i)=>'<option value="'+x.id+'"'+(x.id===S.current?" selected":"")+'>'+T.esc(privado()?"****** ("+(i+1)+")":x.name)+'</option>';
-  const ativas=S.patients.filter(x=>!arquivada(x)||(x.id===S.current&&!S.verArq)),arqs=S.patients.filter(arquivada);
-  const opts=ativas.map(opt).join("")+(S.verArq&&arqs.length?'<optgroup label="Arquivadas">'+arqs.map((x,i)=>opt(x,ativas.length+i)).join("")+'</optgroup>':"");
-  renderRail(p,arqs.length);
-  let html=S.lib?'':'<div class="topbar">'+
-    (S.patients.length?'<select id="patient-select" aria-label="Paciente">'+opts+'</select>':'<span class="muted" style="flex:1">Nenhum paciente cadastrado ainda.</span>')+'</div>'+
-    (arquivada(p)?'<div class="panel cx-received cx-noprint"><b>Paciente arquivada.</b> Ela não aparece na lista; nada foi apagado. <button class="btn ghost cx-small" data-act="arquivar">Reativar</button></div>':'')+
-    window.TrilhaAniversarios.aviso();
+  renderRail(p,S.patients.filter(arquivada).length);
+  let html='';
   if(S.lib){
     const tela=telaDe(S.lib);
     main.innerHTML=html+tela.html();
@@ -304,8 +373,12 @@ function render(){
     tela.mount({sb,pacientes:naoArquivadas(),todas:S.patients,...(S.secretaria?{secretaria:true,dono:S.secretaria.dono,fin:S.secretaria.fin}:{})});
     return;
   }
+  const app=document.getElementById("app");
+  if(!S.creating&&(S.vista!=="ficha"||!p)){
+    main.innerHTML=listaHTML();app.classList.add("xwide");return;
+  }
   if(S.creating){
-    html+='<form class="panel" id="new-form"><h3>Novo paciente</h3>'+
+    html+='<button class="voltar" data-act="home">'+icon("voltar")+'Pacientes</button><form class="panel" id="new-form"><h3>Nova paciente</h3>'+
       '<label>Como o app vai chamar a paciente<input type="text" id="new-name" maxlength="80" placeholder="Primeiro nome ou apelido" required></label>'+
       '<p class="hint">Aparece no topo do app dela ("Olá, …"). Use só o primeiro nome ou um apelido.</p>'+
       (S.hasPhone?'<label>Celular (WhatsApp), opcional<input type="tel" id="new-phone" inputmode="tel" autocomplete="off" maxlength="25" placeholder="(11) 91234-5678"></label>'+
@@ -315,13 +388,14 @@ function render(){
       '<p class="hint">Preenche com a lista que vocês já cadastraram. Dá para editar ou apagar itens depois, em Ativação comportamental → Configurar — inclusive para outra paciente com uma lista diferente.</p>'+
       '<div class="btns"><button class="btn" type="submit">Criar</button><button class="btn ghost" type="button" data-act="cancel-new">Cancelar</button></div></form>';
   }
-  if(p){
-    html+='<div class="tabs" role="tablist">'+[["caso","Formulação"],["acesso","Paciente"]].map(([k,l])=>
-      '<button class="tab" role="tab" data-tab="'+k+'" aria-selected="'+(S.tab===k)+'">'+l+'</button>').join("")+'</div>';
+  else if(p){
+    html+=fichaCabHTML(p)+
+      (arquivada(p)?'<div class="panel cx-received cx-noprint"><b>Paciente arquivada.</b> Ela não aparece na lista de pacientes (só em Arquivadas); nada foi apagado. <button class="btn ghost cx-small" data-act="arquivar">Reativar</button></div>':'');
     html+=S.tab==="acesso"?accessHTML(p):window.TrilhaCase.html();
   }
   main.innerHTML=html;
-  document.getElementById("app").classList.toggle("xwide",!!p&&S.tab==="caso");
+  app.classList.toggle("xwide",!S.creating&&!!p);
+  if(S.creating){const nn=document.getElementById("new-name");if(nn)nn.focus();return;}
   if(p&&S.tab==="acesso")drawQR(p);
   if(p&&S.tab==="caso")window.TrilhaCase.mount({sb,patient:p,addActivities,setCartas,setEscalas,setExercicios,setMateriais,setModeloApp,
     // o painel da trilha (pontos, histórico, evolução) aparece nos Recursos como "Ativação comportamental"
@@ -614,20 +688,21 @@ document.addEventListener("click",async e=>{
   if(S.railOpen&&b.closest("#rail")){S.railOpen=false;renderRail(p,S.patients.filter(arquivada).length);}
   if(ds.act==="home"||((ds.act==="new"||ds.act==="edit-patient")&&S.lib)){
     if(S.dirty){T.toast(SALVE_CFG);return;}
-    S.lib=false;if(ds.act==="home"){S.creating=false;render();window.scrollTo(0,0);return;}
+    S.lib=false;if(ds.act==="home"){
+      if(window.TrilhaCase.pending())window.TrilhaCase.flush();
+      S.creating=false;S.vista="lista";render();marcarEndereco();window.scrollTo(0,0);
+      loadHorarios().then(()=>{if(S.vista==="lista"&&!S.lib&&!S.creating){const l=document.getElementById("pac-lista");if(l)l.innerHTML=linhasHTML();}});return;}
   }
+  if(ds.act==="abrir"){abrirPaciente(ds.arg);return;}
+  if(ds.act==="filtro"){S.filtro=ds.arg;render();return;}
   if(ds.act==="ver-arq"){S.verArq=!S.verArq;render();T.toast(S.verArq?"As arquivadas aparecem no fim da lista de pacientes.":"Arquivadas escondidas da lista.");return;}
   if(ds.act==="arquivar"&&p){
     const on=!arquivada(p),set=new Set(S.arq);if(on)set.add(p.id);else set.delete(p.id);
     S.busy=true;let error;try{({error}=await sb.auth.updateUser({data:{arquivados:[...set]}}));}catch(e){error=e;}S.busy=false;
     if(error){T.toast("Não consegui salvar. Confira a internet e tente de novo.");return;}
     S.arq=set;loadAniv();
-    if(on&&!S.verArq){
-      const a=S.patients.find(x=>!arquivada(x));
-      if(a){if(window.TrilhaCase.pending())window.TrilhaCase.flush();S.current=a.id;S.tab="caso";S.draft=null;S.confirm=null;try{await loadDays();}catch(_){}}
-    }
     render();
-    T.toast(on?T.pv(p.name)+" arquivada. Ela sai da lista de pacientes; para ver de novo, use Arquivadas, na barra ao lado.":T.pv(p.name)+" voltou para a lista de pacientes.");
+    T.toast(on?T.pv(p.name)+" arquivada. Ela sai da lista de pacientes; para ver de novo, use o filtro Arquivadas em Pacientes.":T.pv(p.name)+" voltou para a lista de pacientes.");
     return;
   }
   if(ds.cmp){S.cmpKind=ds.cmp;render();return;}
@@ -663,11 +738,7 @@ document.addEventListener("click",async e=>{
     if(tab==="caso"&&window.TrilhaCase.section()==="ativacao")await refresh();else render();return;
   }
   if(ds.act==="aniv-ok"){window.TrilhaAniversarios.dispensar();const av=document.getElementById("an-aviso");if(av)av.remove();return;}
-  if(ds.act==="aniv-abrir"){
-    S.lib=false;S.current=ds.arg;S.tab="caso";S.draft=null;S.confirm=null;S.importing=null;
-    try{await loadDays();}catch(_){T.toast("Não consegui carregar o histórico.");}
-    render();window.scrollTo(0,0);return;
-  }
+  if(ds.act==="aniv-abrir"){abrirPaciente(ds.arg);return;}
   if(FERRAMENTAS.some(([k])=>k===ds.act)){
     if(S.dirty){T.toast(SALVE_CFG);return;}
     if(!S.lib&&window.TrilhaCase.pending())window.TrilhaCase.flush();
@@ -681,7 +752,7 @@ document.addEventListener("click",async e=>{
       :"Paleta "+T.TEMAS[id].nome+" aplicada"+(S.patients.length?". O app das pacientes muda na próxima vez que abrirem.":"."));
     return;
   }
-  if(ds.act==="new"){S.creating=true;render();window.scrollTo(0,0);return;}
+  if(ds.act==="new"){if(S.dirty){T.toast(SALVE_CFG);return;}S.lib=false;S.creating=true;render();window.scrollTo(0,0);return;}
   if(ds.act==="cancel-new"){S.creating=false;render();return;}
   if(ds.act==="refresh"){await refresh();loadAniv();T.toast("Atualizado");return;}
   if(ds.act==="logout"){
@@ -722,7 +793,7 @@ document.addEventListener("click",async e=>{
     const {error}=await sb.from("patients").delete().eq("id",p.id);
     S.busy=false;S.confirm=null;
     if(error){T.toast("Não consegui excluir: "+error.message);return;}
-    T.toast("Paciente excluída");S.current=null;S.tab="caso";await refresh();loadAniv();return;
+    T.toast("Paciente excluída");S.current=null;S.tab="caso";S.vista="lista";await refresh();marcarEndereco();loadAniv();return;
   }
   if(ds.adj){
     const n=Math.round(Number(document.getElementById("adj").value)||0)*Number(ds.adj);if(!n)return;
@@ -871,8 +942,8 @@ document.addEventListener("submit",async e=>{
     const {data,error}=await sb.from("patients").insert({name,config,...(tel?{telefone:tel}:{})}).select("id").single();
     S.busy=false;
     if(error){T.toast("Não consegui criar: "+error.message);return;}
-    S.creating=false;S.current=data.id;S.tab="caso";S.ativTab="config";S.draft=null;window.TrilhaCase.setSection("ativacao");
-    await refresh();T.toast("Paciente criada. Cadastre os reforçadores e as atividades.");
+    S.creating=false;S.vista="ficha";S.current=data.id;S.tab="caso";S.ativTab="config";S.draft=null;window.TrilhaCase.setSection("ativacao");
+    await refresh();marcarEndereco();T.toast("Paciente criada. Cadastre os reforçadores e as atividades.");
   }
 });
 
@@ -892,6 +963,8 @@ async function showMain(){
   const c=await contextoSecretaria();
   if(c){S.secretaria={dono:c.dono,fin:c.fin||{}};document.getElementById("pv-toggle").hidden=true;S.patients=(c.pacientes||[]).map(p=>({...p,config:T.normConfig({}),token:"",point_offset:0,celebrated:{}}));ordenar();S.lib="agenda";render();return;}
   await refresh();
+  // endereço com a ficha de uma paciente (recarregou a página, ou voltou pelo navegador): abre direto nela
+  {const m=/^#paciente-(.+)$/.exec(location.hash);if(m&&S.patients.some(x=>x.id===m[1]))await abrirPaciente(m[1]);else history.replaceState(null,"","#pacientes");}
   loadCota();
   loadAniv();
 }

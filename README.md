@@ -115,9 +115,14 @@ alternativa/backup; não é o endereço usado no dia a dia.
   da IA, o fundo (lua/sol), o olhinho, Atualizar e Sair; no celular, barra de cima e abas embaixo (Pacientes, Agenda,
   Financeiro e *Mais*, que abre o menu inteiro). **Fundo** (Cores → Fundo, ou lua/sol): Claro (padrão), Escuro ou Igual ao
   aparelho; vale para o painel neste aparelho (localStorage organizer-fundo); no escuro, o fundo leva o tom da paleta.
-  O app das pacientes continua claro. O **olhinho** esconde nomes e dados de identificação (asteriscos na lista, campos mascarados) para gravar a tela; vale
+  O app das pacientes continua claro.
+- **Pacientes** (etapa 2a): a tela inicial é a lista (busca pelo nome, sem acento; filtro Todas/Semanais/Quinzenais/
+  Arquivadas; cada linha com o horário fixo da Agenda). *Nova paciente* fica no topo da lista. A ficha abre com o nome
+  grande e o horário, as abas *Ficha* e *Link, app e cadastro* (editar, arquivar, excluir, link) e as partes numa coluna à
+  esquerda (Caso e Recursos; em tela estreita, uma faixa que rola). O endereço guarda a tela (`#pacientes`,
+  `#paciente-<id>`): recarregar mantém a ficha aberta e o voltar do navegador funciona. O **olhinho** esconde nomes e dados de identificação (asteriscos na lista, campos mascarados) para gravar a tela; vale
   só na tela, a impressão sai normal, e fica lembrado no aparelho. **Arquivar** (aba Paciente) tira da lista quem
-  terminou o acompanhamento, sem apagar nada (ids em user_metadata.arquivados); *Arquivadas* na barra mostra de novo.
+  terminou o acompanhamento, sem apagar nada (ids em user_metadata.arquivados); o filtro *Arquivadas* da lista mostra de novo.
 - **Psicóloga**: *+ Paciente* → abre em Ativação comportamental → *Configurar*: cadastrar reforçadores e atividades (o botão *Colar lista* aceita
   colunas copiadas do Excel; a lista se ordena sozinha) → aba *Paciente* → enviar o link ou mostrar o QR code.
   Com o *Celular (WhatsApp)* salvo (no cadastro ou na aba Paciente), *Enviar no WhatsApp dela* abre direto a

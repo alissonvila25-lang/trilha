@@ -149,24 +149,38 @@
   .cx-fork{display:block}
 }
 
-/* partes principais em cima, recursos numa coluna ao lado */
-.cx-body{display:grid;grid-template-columns:minmax(0,1fr) 200px;gap:18px;align-items:start}
-.cx-body>.cx-section{min-width:0}
-.cx-side{position:sticky;top:12px;display:flex;flex-direction:column;gap:8px;background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:12px;box-shadow:var(--shadow-soft)}
-.cx-side-nav{display:flex;flex-direction:column;gap:6px}
-.cx-side-nav .cx-chip{width:100%;box-shadow:none}
-.cx-side .hint{margin:0;font-size:12px}
-.cx-res-title{font:600 20px var(--display);margin:0 0 10px;color:var(--ink)}
-.cx-sis{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-@media (max-width:900px){
-  .cx-body{grid-template-columns:minmax(0,1fr)}
-  .cx-side{order:-1;position:static;flex-direction:row;align-items:center;padding:8px 10px}
-  .cx-side-nav{flex-direction:row;overflow-x:auto;scrollbar-width:thin}
-  .cx-side-nav .cx-chip{width:auto;flex:none}
-  .cx-side .hint{display:none}
+/* as partes numa coluna à esquerda (Caso e Recursos), o conteúdo à direita com o nome da parte */
+.cx-dupla{display:grid;grid-template-columns:212px minmax(0,1fr);gap:28px;align-items:start}
+.cx-area{min-width:0}
+.cx-menu{position:sticky;top:16px;display:flex;flex-direction:column;gap:18px;max-height:calc(100vh - 32px);overflow-y:auto;scrollbar-width:thin}
+.cx-grupo{display:flex;flex-direction:column;gap:1px}
+.cx-grupo>.eyebrow{padding:0 10px 4px}
+.cx-menu .cx-nav,.cx-menu .cx-side-nav{display:flex;flex-direction:column;gap:1px;overflow:visible;padding:0}
+.cx-menu .cx-chip{position:relative;width:100%;flex-direction:row;justify-content:space-between;align-items:center;gap:8px;border:0;background:none;box-shadow:none;border-radius:10px;padding:7px 10px;color:var(--muted)}
+.cx-menu .cx-chip span{font-weight:500;font-size:14px;color:inherit}
+.cx-menu .cx-chip small{font-weight:500;color:var(--muted);white-space:nowrap}
+.cx-menu .cx-chip:hover{background:var(--surface-2,var(--accent-soft));color:var(--ink)}
+.cx-menu .cx-chip[aria-pressed="true"]{background:var(--surface);color:var(--ink);box-shadow:var(--shadow)}
+.cx-menu .cx-chip[aria-pressed="true"] small{color:var(--muted);opacity:1}
+.cx-menu .cx-rec-btn{color:var(--accent);margin-top:4px}
+.cx-menu .cx-rec-btn span{font-size:13.5px}
+.cx-res-title{font:600 26px/1.1 var(--display);letter-spacing:-.025em;margin:0 0 6px;color:var(--ink)}
+@media (max-width:1100px){
+  .cx-dupla{grid-template-columns:minmax(0,1fr);gap:16px}
+  .cx-menu{position:static;flex-direction:row;align-items:center;gap:6px;max-height:none;overflow-x:auto;overflow-y:hidden;padding-bottom:4px;scrollbar-width:none}
+  .cx-menu::-webkit-scrollbar{display:none}
+  .cx-grupo{flex-direction:row;gap:6px;flex:none}
+  .cx-grupo>.eyebrow{display:none}
+  .cx-menu .cx-nav,.cx-menu .cx-side-nav{flex-direction:row;gap:6px}
+  .cx-menu .cx-chip{width:auto;flex:none;border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:6px 13px}
+  .cx-menu .cx-chip small{display:none}
+  .cx-menu .cx-grupo-rec .cx-chip{border-style:dashed}
+  .cx-menu .cx-chip[aria-pressed="true"]{background:var(--ink);color:var(--bg);border-color:var(--ink);box-shadow:none}
+  .cx-menu .cx-rec-btn{margin:0}
 }
+.cx-sis{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 @media (max-width:520px){.cx-sis{grid-template-columns:1fr}}
-@media print{.cx-body{display:block}}
+@media print{.cx-dupla{display:block}}
 
 /* prontuário */
 .cx-sessao .cx-meta-head b{font:600 18px var(--display)}
@@ -192,7 +206,7 @@
 .tg-figure{margin:12px 0;background:#fff;border:1px solid var(--line);border-radius:12px;overflow:hidden}
 .tg-figure canvas{display:block;width:100%;height:auto}
 @media print{
-  body.tg-printing #case-root>*:not(.cx-body),body.tg-printing .cx-body>*:not(.cx-section),body.tg-printing .cx-section>*:not(.tg-figure){display:none!important}
+  body.tg-printing #case-root>*:not(.cx-dupla),body.tg-printing .cx-dupla>*:not(.cx-section),body.tg-printing .cx-section>*:not(.tg-figure){display:none!important}
   body.tg-printing .tg-figure{border:0;margin:0}
 }
 @media (max-width:560px){

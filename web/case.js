@@ -2044,12 +2044,16 @@ function temConteudo(d,k){
   return false;
 }
 const recursosAtivos=d=>d?EXTRA.filter(([k])=>d.recursos?d.recursos.includes(k):temConteudo(d,k)):[];
-function asideHTML(d){
+/* As partes da ficha numa coluna à esquerda, em dois grupos: Caso (as partes principais) e Recursos (a pasta desta
+   paciente). Em tela estreita, a coluna vira uma faixa que rola de lado. */
+function menuHTML(d){
   const at=recursosAtivos(d);
-  return '<aside class="cx-side cx-noprint" aria-label="Recursos"><span class="eyebrow">Recursos</span><nav class="cx-side-nav" id="cx-side">'+navHTML(at)+'</nav>'+
-    '<button class="btn ghost cx-small cx-rec-btn" data-cx="sec" data-arg="recursos" aria-pressed="'+(C.sec==="recursos")+'">'+(at.length?"Escolher recursos":"+ Escolher recursos")+'</button>'+
-    '<p class="hint">'+(at.length?"Só os que você escolheu para esta paciente.":"Nenhum recurso escolhido para esta paciente ainda.")+'</p></aside>';
+  return '<nav class="cx-menu cx-noprint" aria-label="Partes da ficha">'+
+    '<div class="cx-grupo"><span class="eyebrow">Caso</span><div class="cx-nav" id="cx-nav">'+navHTML(MAIN)+'</div></div>'+
+    '<div class="cx-grupo cx-grupo-rec"><span class="eyebrow">Recursos</span><div class="cx-side-nav" id="cx-side">'+navHTML(at)+'</div>'+
+    '<button class="cx-chip cx-rec-btn" data-cx="sec" data-arg="recursos" aria-pressed="'+(C.sec==="recursos")+'" title="'+(at.length?"Só os que você escolheu para esta paciente":"Nenhum recurso escolhido para esta paciente ainda")+'"><span>'+(at.length?"Escolher recursos":"+ Escolher recursos")+'</span></button></div></nav>';
 }
+const nomeParte=k=>k==="recursos"?"Escolher recursos":(SECTIONS.find(([x])=>x===k)||[k,""])[1];
 function recursosHTML(){
   const d=D(),at=new Set(recursosAtivos(d).map(([k])=>k));
   return '<p class="hint">A sua pasta de recursos. Marque os que fazem sentido para esta paciente: eles aparecem ao lado, e o resto fica guardado aqui. Tirar da lista não apaga nada do que já foi feito.</p>'+
@@ -2262,14 +2266,12 @@ function render(){
       '<span class="btns"><label class="btn ghost cx-small" style="cursor:pointer" title="Planilha da formulação (Excel), Word ou PDF">Importar arquivo<input type="file" id="cx-import" accept=".xlsx,.xls,.ods,'+DOC_ACCEPT+'" hidden></label>'+
       '<button class="btn ghost cx-small" data-cx="print">Imprimir / PDF</button></span></div>'+
     (C.imp?importHTML():'')+(C.printPick&&!C.printAll?printPickHTML():'')+
-    '<p class="hint cx-noprint">Só você vê esta aba. O app da paciente não tem acesso a nada daqui.</p>'+
-    '<nav class="cx-nav cx-noprint" id="cx-nav" aria-label="Partes da formulação">'+navHTML(MAIN)+'</nav>'+
+    '<p class="hint cx-noprint">Só você vê a ficha. O app da paciente não tem acesso a nada daqui.</p>'+
     (C.printAll?printables().filter(([k])=>C.printAll.includes(k)).map(([k,l])=>SHEETS[k]?'<section class="cx-section cx-sheet-sec">'+SHEETS[k]()+'</section>':'<section class="cx-section">'+
         // uma parte só: o título já está no cabeçalho
         (C.printAll.length>1?'<h2 class="cx-section-title">'+l+'</h2>':'')+(k==="ia"?iaPrintHTML():k==="prontuario"?prPrintHTML():RENDER[k]())+'</section>').join("")
-      :'<div class="cx-body"><section class="cx-section">'+
-        (C.sec==="recursos"?'<h2 class="cx-res-title">Escolher recursos</h2>':EXTRA.some(([k])=>k===C.sec)?'<h2 class="cx-res-title">'+(EXTRA.find(([k])=>k===C.sec)[1])+'</h2>':'')+RENDER[C.sec]()+'</section>'+
-        asideHTML(D())+'</div>');
+      :'<div class="cx-dupla">'+menuHTML(D())+'<section class="cx-section cx-area">'+
+        '<h2 class="cx-res-title cx-parte">'+esc(nomeParte(C.sec))+'</h2>'+RENDER[C.sec]()+'</section></div>');
   root.querySelectorAll("textarea").forEach(grow);
   if(C.dict&&(C.dict.pid!==C.pid||(C.sec!=="prontuario"&&C.sec!=="notas")||C.printAll))dictStop();
   // no celular a navegação rola de lado: mantém a parte aberta à vista
