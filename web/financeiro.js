@@ -328,12 +328,15 @@ function conteudo(){
   if(F.semTabela)return '<section class="panel"><h3>Financeiro</h3><p class="hint">Falta preparar o banco de dados: rode o arquivo supabase/schema.sql no SQL Editor do Supabase e abra esta tela de novo.</p></section>';
   if(F.erro)return '<section class="panel"><h3>Financeiro</h3><p class="hint">Não consegui carregar. Confira a internet.</p></section>';
   if(!F.dados)return '<section class="panel"><h3>Financeiro</h3><p class="hint">Carregando…</p></section>';
-  const r=resumo(),card=(l,v,c)=>'<div class="fin-card'+(c?" "+c:"")+'"><span>'+l+'</span><b data-pv>'+brl(v)+'</b></div>';
-  return '<section class="panel"><div class="fin-topo"><h3>Financeiro</h3><div class="fin-nav"><button class="btn ghost cx-small" data-fin="mes" data-arg="-1" aria-label="Mês anterior">‹</button>'+
-    '<b aria-live="polite">'+nomeMes()+' de '+F.ano+'</b><button class="btn ghost cx-small" data-fin="mes" data-arg="1" aria-label="Próximo mês">›</button></div></div>'+
-    '<div class="fin-cards">'+card("Recebido do mês",r.recebido,"")+card("Despesas no mês",r.despesas,"")+card("Saldo do mês",r.saldo,r.saldo<0?"neg":"")+card("A receber (todos os meses)",r.aReceber,"")+'</div>'+
-    '<p class="hint">Só você vê. Nada daqui vai para o prontuário, para o app da paciente ou para a IA. É um controle seu: não substitui o contador nem os recibos. Cada valor conta no mês a que se refere, mesmo se o pagamento veio em outro mês.</p>'+
-    '</section>'+
+  const r=resumo(),card=(l,v,c,sub)=>'<div class="fin-card'+(c?" "+c:"")+'"><span>'+l+'</span><b data-pv>'+brl(v)+'</b>'+(sub?'<small>'+sub+'</small>':'')+'</div>';
+  const a0=ini(),b0=fim(),noMes=x=>x.data>=a0&&x.data<=b0,nRec=F.dados.filter(x=>receita(x)&&x.pago_em&&noMes(x)).length,nDesp=F.dados.filter(x=>!receita(x)&&noMes(x)).length;
+  const qtd=(n,um,v)=>n?n+" "+(n===1?um:v):"nenhum lançamento";
+  return '<header class="cab cab-linha fin-cab-tela"><div><p class="sobre">'+(F.secretaria?"Financeiro da psicóloga":"Só você vê")+'</p><h1 class="titulo">Financeiro</h1></div>'+
+      '<div class="fin-nav"><button class="icon-btn fin-seta" data-fin="mes" data-arg="-1" aria-label="Mês anterior">‹</button>'+
+      '<b aria-live="polite">'+nomeMes()+' de '+F.ano+'</b><button class="icon-btn fin-seta" data-fin="mes" data-arg="1" aria-label="Próximo mês">›</button></div></header>'+
+    '<section class="fin-cards" aria-label="Resumo de '+nomeMes()+'">'+card("Recebido do mês",r.recebido,"",qtd(nRec,"recebimento","recebimentos"))+card("Despesas no mês",r.despesas,"",qtd(nDesp,"despesa","despesas"))+
+      card("Saldo do mês",r.saldo,r.saldo<0?"neg":"destaque",r.recebido>0?Math.round(r.saldo*100/r.recebido)+"% do que entrou":"")+card("A receber (todos os meses)",r.aReceber,"","sessões e mensalidades em aberto")+'</section>'+
+    '<p class="hint">Nada daqui vai para o prontuário, para o app da paciente ou para a IA. É um controle seu: não substitui o contador nem os recibos. Cada valor conta no mês a que se refere, mesmo se o pagamento veio em outro mês.</p>'+
     '<section class="panel"><div class="tabs" role="tablist">'+[["receitas","Receitas"],["despesas","Despesas"],["valores","Valores"],["ano","Análise do ano"],...(F.secretaria?[]:[["importar","Importar planilha"]])].map(([k,l])=>
       '<button class="tab" role="tab" data-fin="aba" data-arg="'+k+'" aria-selected="'+(F.aba===k)+'">'+l+'</button>').join("")+'</div>'+
     (F.aba==="despesas"?despesasHTML():F.aba==="valores"?valoresHTML():F.aba==="ano"?anoHTML():F.aba==="importar"?importarHTML():receitasHTML())+'</section>';

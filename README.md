@@ -129,6 +129,8 @@ alternativa/backup; não é o endereço usado no dia a dia.
   compromissos ao mesmo tempo ficam lado a lado), **Dia** (padrão no celular, com os dias da semana para escolher) e **Mês**
   (o calendário de antes). Tocar numa sessão abre o mesmo quadro de antes (pagamento, WhatsApp, para retomar, desmarcar).
   A vista escolhida fica guardada no aparelho (localStorage organizer-agenda-vista).
+- **Financeiro** (etapa 4): título grande com o mês ao lado; os quatro números do mês (recebido, despesas, saldo e a receber)
+  em tipografia grande, sem caixas, com uma linha de contexto cada; as abas e o que há nelas continuam como antes.
 - **Pacientes** (etapa 2a): a lista (busca pelo nome, sem acento; filtro Todas/Semanais/Quinzenais/
   Arquivadas; cada linha com o horário fixo da Agenda). *Nova paciente* fica no topo da lista. A ficha abre com o nome
   grande e o horário, as abas *Ficha* e *Link, app e cadastro* (editar, arquivar, excluir, link) e as partes numa coluna à
