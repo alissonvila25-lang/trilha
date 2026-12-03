@@ -72,7 +72,7 @@ function pastaSel(d){
 function render(){
   const root=document.getElementById("lib-root");if(!root)return;
   const q=L.q.trim().toLowerCase(),docs=(L.docs||[]).filter(d=>(!q||d.title.toLowerCase().includes(q))&&(q||L.pasta===null||(d.pasta||"")===L.pasta));
-  root.innerHTML='<div class="panel"><h3>Biblioteca</h3>'+
+  root.innerHTML='<div class="panel">'+
       '<p class="hint">Seus materiais para as sessões, para usar com qualquer paciente. Aceita PDF e imagens, até 50 MB cada. '+
       'Apresentação do PowerPoint ou do Canva: salve como PDF e envie aqui — abre em tela cheia, uma página por vez.'+(L.pasta?' Os arquivos enviados agora entram na pasta <b>'+esc(L.pasta)+'</b>.':'')+'</p>'+
       '<div class="btns"><label class="btn'+(L.busy?" disabled":"")+'" style="cursor:pointer">+ Enviar arquivos<input type="file" id="lib-file" accept="application/pdf,image/png,image/jpeg,image/webp,image/gif" multiple hidden'+(L.busy?" disabled":"")+'></label>'+

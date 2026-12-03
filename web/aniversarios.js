@@ -82,10 +82,10 @@ function mesHTML(m){
     (doMes.length?'<ul class="an-lista">'+doMes.map(x=>'<li><b>'+String(x.no).padStart(2,"0")+'</b>'+nomeBtn(x)+anos(idade(x,ano))+'</li>').join("")+'</ul>':'')+'</div>';
 }
 function conteudo(){
-  if(A.erro&&!A.lista)return '<section class="panel"><h3>Aniversários</h3><p class="hint">Não consegui carregar os aniversários. Confira a internet.</p></section>';
-  if(!A.lista)return '<section class="panel"><h3>Aniversários</h3><p class="hint">Carregando…</p></section>';
+  if(A.erro&&!A.lista)return '<section class="panel"><p class="hint">Não consegui carregar os aniversários. Confira a internet.</p></section>';
+  if(!A.lista)return '<section class="panel"><p class="hint">Carregando…</p></section>';
   const pode="Notification" in window,perm=pode?Notification.permission:"";
-  return '<section class="panel"><h3>Aniversários</h3><p class="hint">Das pacientes ativas, pela data de nascimento da Anamnese. É só um lembrete para você: nenhuma mensagem é enviada. No dia, o bolo do menu ganha um número.</p>'+
+  return '<section class="panel"><p class="hint">Das pacientes ativas, pela data de nascimento da Anamnese. É só um lembrete para você: nenhuma mensagem é enviada. No dia, o bolo do menu ganha um número.</p>'+
     (pode&&perm==="default"?'<div class="btns"><button class="btn ghost cx-small" data-an-notif>Avisar também com notificação do computador</button></div>'
       :pode&&perm==="granted"?'<p class="hint">Notificação do computador ligada: no dia, ao abrir o painel, aparece um aviso (sem o nome).</p>'
       :pode&&perm==="denied"?'<p class="hint">As notificações estão bloqueadas neste navegador. Para ligar, use o cadeado ao lado do endereço do site.</p>':'')+

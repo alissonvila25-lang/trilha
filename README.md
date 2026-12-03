@@ -131,6 +131,8 @@ alternativa/backup; não é o endereço usado no dia a dia.
   A vista escolhida fica guardada no aparelho (localStorage organizer-agenda-vista).
 - **Financeiro** (etapa 4): título grande com o mês ao lado; os quatro números do mês (recebido, despesas, saldo e a receber)
   em tipografia grande, sem caixas, com uma linha de contexto cada; as abas e o que há nelas continuam como antes.
+- **Ferramentas** (etapa 5): Biblioteca, Consulta clínica, Criar com IA, Aniversários e Cores com o mesmo cabeçalho (frase curta
+  e título grande; `CAB_FERR` em admin.js); em Cores, as seções Fundo e Paleta.
 - **Pacientes** (etapa 2a): a lista (busca pelo nome, sem acento; filtro Todas/Semanais/Quinzenais/
   Arquivadas; cada linha com o horário fixo da Agenda). *Nova paciente* fica no topo da lista. A ficha abre com o nome
   grande e o horário, as abas *Ficha* e *Link, app e cadastro* (editar, arquivar, excluir, link) e as partes numa coluna à

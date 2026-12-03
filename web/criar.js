@@ -188,7 +188,7 @@ function listHTML(){
 function render(){
   const root=document.getElementById("cr-root");if(!root)return;
   const dis=K.busy?" disabled":"";
-  root.innerHTML='<div class="panel cx-noprint"><h3>Criar com IA</h3>'+
+  root.innerHTML='<div class="panel cx-noprint">'+
       '<div class="tabs" role="tablist">'+TIPOS.map(([k,l])=>'<button class="tab" role="tab" data-cr="tipo" data-k="'+k+'" aria-selected="'+(K.tipo===k)+'"'+dis+'>'+l+'</button>').join("")+'</div>'+
       formHTML()+
       '<p class="cq-warn">Não escreva nomes nem dados que identifiquem pacientes aqui.</p>'+

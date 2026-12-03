@@ -127,6 +127,9 @@ async function addActivities(names){
 /* ---------- telas ---------- */
 // telas gerais, fora de uma paciente
 const FERRAMENTAS=[["lib","Biblioteca"],["consulta","Consulta clínica"],["criar","Criar com IA"],["agenda","Agenda"],["fin","Financeiro"],["aniv","Aniversários"],["cores","Cores"]];
+// o cabeçalho das ferramentas (frase curta e título grande); Hoje, Agenda e Financeiro têm o próprio
+const CAB_FERR={lib:["Seus materiais, fora das pacientes","Biblioteca"],consulta:["Pergunte sobre técnicas, manuais e estudos. Sem dados de paciente.","Consulta clínica"],
+  criar:["Materiais para as sessões e conteúdo para o Instagram","Criar com IA"],aniv:["Pela data de nascimento da anamnese","Aniversários"],cores:["O app das pacientes segue a mesma cor","Cores"]};
 const telaDe=k=>k==="hoje"?window.TrilhaHoje:k==="lib"?window.TrilhaLibrary:k==="consulta"?window.TrilhaConsulta:k==="cores"?CORES:k==="aniv"?window.TrilhaAniversarios:k==="fin"?window.TrilhaFinanceiro:k==="agenda"?window.TrilhaAgenda:window.TrilhaCriar;
 // Cores: escolhe a paleta do painel e do app das pacientes; cada cartão é uma miniatura com as cores dele
 const CORES={
@@ -135,7 +138,7 @@ const CORES={
     return '<section class="panel"><h3>Fundo</h3><div class="seg" role="group" aria-label="Fundo">'+[["claro","Claro"],["escuro","Escuro"],["auto","Igual ao aparelho"]].map(([k,l])=>
         '<button type="button" data-act="fundo-op" data-arg="'+k+'" aria-pressed="'+(f===k)+'">'+l+'</button>').join("")+'</div>'+
       '<p class="hint">Vale para o seu painel neste aparelho e combina com qualquer paleta: no escuro, o fundo leva um pouco do tom da cor escolhida. O app das pacientes continua claro, para as cores do SUDS e do humor ficarem legíveis.</p></section>'+
-      '<section class="panel"><h3>Cores</h3><p class="hint">A paleta vale para o seu painel e para o app das suas pacientes (elas veem a cor nova na próxima vez que abrirem). '+
+      '<section class="panel"><h3>Paleta</h3><p class="hint">A paleta vale para o seu painel e para o app das suas pacientes (elas veem a cor nova na próxima vez que abrirem). '+
       'As cores dos pontos, do SUDS e da Realidade não mudam, porque têm significado.</p>'+
       '<div class="tema-grid">'+Object.entries(T.TEMAS).map(([id,t])=>{
         const c=t.cores,on=S.tema===id;
@@ -377,8 +380,8 @@ function render(){
   renderRail(p,S.patients.filter(arquivada).length);
   let html='';
   if(S.lib){
-    const tela=telaDe(S.lib);
-    main.innerHTML=html+tela.html();
+    const tela=telaDe(S.lib),cab=CAB_FERR[S.lib];
+    main.innerHTML=html+(cab?'<header class="cab cab-linha"><div><p class="sobre">'+cab[0]+'</p><h1 class="titulo">'+cab[1]+'</h1></div></header>':'')+tela.html();
     document.getElementById("app").classList.add("xwide");
     tela.mount({sb,pacientes:naoArquivadas(),todas:S.patients,horarios:S.horarios,...(S.secretaria?{secretaria:true,dono:S.secretaria.dono,fin:S.secretaria.fin}:{})});
     return;

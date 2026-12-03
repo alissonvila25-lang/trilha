@@ -74,7 +74,7 @@ function buscasHTML(){
 function render(){
   const root=document.getElementById("cq-root");if(!root)return;
   const c=Q.cur;
-  root.innerHTML='<div class="panel"><h3>Consulta clínica</h3>'+
+  root.innerHTML='<div class="panel">'+
       '<p class="hint">Pergunte sobre teoria, técnicas, diagnóstico diferencial, evidências… A IA procura primeiro nas consultas que você marcou como <b>confiáveis</b>, depois nos documentos da sua Biblioteca, e pesquisa a literatura atual na internet, cruzando tudo e citando as fontes. É apoio ao estudo e ao raciocínio clínico: confira as fontes antes de usar.</p>'+
       '<p class="cq-warn">Não escreva nomes nem dados que identifiquem pacientes aqui.</p>'+
       '<textarea id="cq-q" rows="3" maxlength="4000" aria-label="Sua pergunta" placeholder="Ex.: Quais as evidências atuais da TCC para insônia em adultos? O que mudou em relação ao que está no manual?"'+(Q.busy?" disabled":"")+'>'+esc(Q.draft)+'</textarea>'+
