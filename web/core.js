@@ -561,6 +561,30 @@ function mascoteSVG(fase,humor,cor,size,rotulo){
       '</g></g>'+zz+'</svg>';
 }
 
+/* ---------- iniciais coloridas no lugar de foto (painel). Com o olhinho fechado, nada de iniciais ---------- */
+const CORES_AV=["#3A6884","#8F6650","#56704E","#6A5899","#9C5166","#4A5663","#7A5F00","#5C3A28"];
+function avatar(p,s){
+  const priv=document.documentElement.classList.contains("privado");
+  const ini=priv?"•":String(p&&p.name||"?").trim().split(/\s+/).filter(Boolean).map(w=>w[0]).slice(0,2).join("").toUpperCase()||"?";
+  let h=0;for(const c of String(p&&p.id||""))h=(h*31+c.charCodeAt(0))>>>0;
+  return '<span class="avatar" aria-hidden="true" style="width:'+s+'px;height:'+s+'px;font-size:'+Math.round(s*.36)+'px;background:'+CORES_AV[h%CORES_AV.length]+'">'+esc(ini)+'</span>';
+}
+/* humor dia a dia (0 = sem registro): linha só entre dias seguidos, ponto colorido de calmo a difícil */
+function humorLinha(v,alto){
+  const H=alto||44,W=4+v.length*12+4,y=n=>6+((5-n)/4)*(H-12),x=i=>4+i*12+6;
+  const seg=[];let cur="";
+  v.forEach((n,i)=>{if(n)cur+=(cur?" L":"M")+x(i)+" "+y(n);else if(cur){seg.push(cur);cur="";}});if(cur)seg.push(cur);
+  return '<svg class="humor-linha" viewBox="0 0 '+W+' '+H+'" role="img" aria-label="Humor nos últimos '+v.length+' dias, de 1 a 5">'+
+    seg.map(d=>'<path d="'+d+'" class="traco"/>').join("")+v.map((n,i)=>n?'<circle cx="'+x(i)+'" cy="'+y(n)+'" r="'+(i===v.length-1?4:2.6)+'" class="pt '+humorClass(n)+'"/>':'').join("")+'</svg>';
+}
+/* anel do quanto do plano já foi feito */
+function anel(pct,s){
+  s=s||36;const r=(s-5)/2,c=2*Math.PI*r;
+  return '<svg width="'+s+'" height="'+s+'" viewBox="0 0 '+s+' '+s+'" class="anel" role="img" aria-label="'+pct+'% do plano"><circle cx="'+s/2+'" cy="'+s/2+'" r="'+r+'" class="anel-fundo"/>'+
+    '<circle cx="'+s/2+'" cy="'+s/2+'" r="'+r+'" class="anel-feito" stroke-dasharray="'+(c*pct/100).toFixed(1)+' '+c.toFixed(1)+'" transform="rotate(-90 '+s/2+' '+s/2+')"/>'+
+    '<text x="50%" y="54%" text-anchor="middle" dominant-baseline="middle" class="anel-txt">'+pct+'</text></svg>';
+}
+
 /* ---------- avisos na tela ---------- */
 function toast(msg){
   let box=document.getElementById("toasts");
@@ -626,5 +650,6 @@ window.Trilha={temTrilha,pv,CELEB_LABEL,EMPTY_CONFIG,TEMAS,aplicarTema,temaValid
   ESCALAS,temEscala,normEscalas,ESCALA_CADA,escalaCadaTxt,escalaProxima,escalaPendente,respostasValidas,pontuarEscala,alertaEscala,EXERCICIOS,temExercicio,normExercicios,normRegistro,valorCampo,
   normMateriais,MODELO_CAMPOS,normModeloApp,
   MASCOTE_CORES,MASCOTE_FASES,MASCOTE_FRASES,mascoteDias,mascoteEstado,mascoteCor,mascoteSVG,
+  avatar,humorLinha,anel,
   scoreHTML,nudgeHTML,rewardsHTML,weekHTML,toast,celebrate};
 })();

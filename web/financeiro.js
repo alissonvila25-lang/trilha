@@ -7,7 +7,7 @@
 "use strict";
 const T=window.Trilha,esc=T.esc;
 const hoje0=new Date();
-const F={sb:null,pacientes:[],todas:[],ano:hoje0.getFullYear(),mes:hoje0.getMonth(),aba:"receitas",
+const F={sb:null,pacientes:[],todas:[],ano:hoje0.getFullYear(),mes:hoje0.getMonth(),aba:"ano",
   dados:null,valores:{},despAnt:[],erro:false,semTabela:false,pedido:0,busy:false,editar:null,apagar:null,
   horarios:{},excecoes:[],cfg:{},anoRel:hoje0.getFullYear(),anoDados:null,anoErro:false,pedidoAno:0};
 const COLS="id,tipo,patient_id,data,valor,pago_em,descricao,acrescimo,sessoes";
@@ -39,7 +39,7 @@ const tab=()=>{const q=F.sb.from("fin_lancamentos");if(F.dono){const ins=q.inser
 async function carregar(){
   const pedido=++F.pedido,a=ini(),b=fim();
   try{
-    const [doMes,pend,vals,ant,hs,ex,pks]=await Promise.all([
+    const [doMes,pend,vals,ant,hs,ex,pks,recAnt]=await Promise.all([
       pedir(tab().select(COLS).gte("data",a).lte("data",b)),
       pedir(tab().select(COLS).is("pago_em",null).neq("tipo","despesa")),
       pedir(F.sb.from("fin_pacientes").select("patient_id,modo,valor,sessoes")),
@@ -47,13 +47,15 @@ async function carregar(){
       pedir(F.sb.from("agenda_horarios").select("patient_id,frequencia,inicio,hora")),
       pedir(F.sb.from("agenda_excecoes").select("id,patient_id,data,tipo,hora")),
       // todos os pacotes, de qualquer mês: as sessões descontam do pacote mesmo que ele tenha sido pago meses antes
-      pedir(tab().select(COLS).eq("tipo","pacote"))
+      pedir(tab().select(COLS).eq("tipo","pacote")),
+      // o que entrou no mês anterior (para a variação do recebido)
+      pedir(tab().select(COLS).neq("tipo","despesa").gte("data",key(F.ano,F.mes-1,1)).lte("data",key(F.ano,F.mes,0)))
     ]);
     if(pedido!==F.pedido)return;
     const porId=new Map();[...doMes,...pend].forEach(r=>porId.set(r.id,r));
     F.dados=[...porId.values()].sort((x,y)=>x.data<y.data?-1:x.data>y.data?1:0);
     F.valores=Object.fromEntries(vals.map(v=>[v.patient_id,v]));
-    F.despAnt=ant;F.horarios=Object.fromEntries(hs.map(h=>[h.patient_id,h]));F.excecoes=ex;F.pacotes=pks;F.erro=false;F.semTabela=false;
+    F.despAnt=ant;F.horarios=Object.fromEntries(hs.map(h=>[h.patient_id,h]));F.excecoes=ex;F.pacotes=pks;F.recAnt=soma(recAnt.filter(r=>receita(r)&&r.pago_em));F.erro=false;F.semTabela=false;
   }catch(e){
     if(pedido!==F.pedido)return;
     F.semTabela=e&&(e.code==="42P01"||e.code==="PGRST205"||/fin_|agenda_|schema cache|does not exist/.test(e.message||""));
@@ -250,28 +252,41 @@ function escala(max){
   const b=Math.pow(10,Math.floor(Math.log10(max/4))),passo=[1,2,2.5,5,10].map(x=>x*b).find(x=>x*4>=max);
   return {topo:passo*4,passo};
 }
-const COR_REC="#2a78d6",COR_DESP="#eb6834";
 // barra com o topo arredondado, ancorada na base
-const barra=(x,y,w,h,fill,extra)=>{
+const barra=(x,y,w,h,cls)=>{
   if(h<=0)return "";
   const r=Math.min(4,w/2,h);
-  return '<path d="M'+x+' '+(y+h)+'V'+(y+r)+'Q'+x+' '+y+' '+(x+r)+' '+y+'H'+(x+w-r)+'Q'+(x+w)+' '+y+' '+(x+w)+' '+(y+r)+'V'+(y+h)+'Z" fill="'+fill+'"'+(extra||"")+'/>';
+  return '<path class="fin-b '+cls+'" d="M'+x+' '+(y+h)+'V'+(y+r)+'Q'+x+' '+y+' '+(x+r)+' '+y+'H'+(x+w-r)+'Q'+(x+w)+' '+y+' '+(x+w)+' '+(y+r)+'V'+(y+h)+'Z"/>';
 };
 const milhar=n=>Number(n).toLocaleString("pt-BR",{maximumFractionDigits:n>=1000?0:2});
 function graficoAno(c){
   const W=760,H=270,esq=58,dir=8,topo=10,base=236,alt=base-topo,e=escala(Math.max(...c.meses.map(m=>Math.max(m.rec+m.pend,m.desp)))),larg=(W-esq-dir)/12,bw=Math.min(20,larg/2-5);
   const y=v=>base-v/e.topo*alt;
   let s='<svg class="fin-graf" viewBox="0 0 '+W+' '+H+'" role="img" aria-label="Recebido, a receber e despesas em cada mês de '+F.anoRel+'. Os valores estão na tabela abaixo.">'+
-    '<defs><pattern id="fin-hach" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="#fff"/><rect width="2.500" height="6" fill="'+COR_REC+'"/></pattern></defs>';
+    '<defs><pattern id="fin-hach" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" class="fin-hach-fundo"/><rect width="2.500" height="6" class="fin-hach-traco"/></pattern></defs>';
+  const aberto=F.anoRel===F.ano?F.mes:-1;
   for(let i=0;i<=4;i++){const v=e.passo*i,yy=y(v);s+='<line class="fin-g-grade" x1="'+esq+'" x2="'+(W-dir)+'" y1="'+yy+'" y2="'+yy+'"/><text class="fin-g-val" x="'+(esq-8)+'" y="'+(yy+4)+'" text-anchor="end">'+milhar(v)+'</text>';}
   c.meses.forEach((m,i)=>{
     const cx=esq+larg*i+larg/2,x1=cx-bw-1,x2=cx+1,hR=m.rec/e.topo*alt,hP=m.pend/e.topo*alt,hD=m.desp/e.topo*alt;
-    s+=hP>0&&hR>0?'<rect x="'+x1+'" y="'+(base-hR)+'" width="'+bw+'" height="'+hR+'" fill="'+COR_REC+'"/>'+barra(x1,base-hR-hP-2,bw,hP,"url(#fin-hach)",' stroke="'+COR_REC+'"'):barra(x1,base-hR,bw,hR,COR_REC)+barra(x1,base-hP,bw,hP,"url(#fin-hach)",' stroke="'+COR_REC+'"');
-    s+=barra(x2,base-hD,bw,hD,COR_DESP);
-    s+='<text class="fin-g-mes" x="'+cx+'" y="'+(base+18)+'" text-anchor="middle">'+MESES[i]+'</text>';
+    s+='<g class="fin-g-m'+(i===aberto?" sel":"")+'" style="--i:'+i+'">';
+    s+=hP>0&&hR>0?'<rect class="fin-b rec" x="'+x1+'" y="'+(base-hR)+'" width="'+bw+'" height="'+hR+'"/>'+barra(x1,base-hR-hP-2,bw,hP,"pend"):barra(x1,base-hR,bw,hR,"rec")+barra(x1,base-hP,bw,hP,"pend");
+    s+=barra(x2,base-hD,bw,hD,"desp");
+    s+='<text class="fin-g-mes" x="'+cx+'" y="'+(base+18)+'" text-anchor="middle">'+MESES[i]+'</text></g>';
     s+='<rect class="fin-g-alvo" x="'+(esq+larg*i)+'" y="'+topo+'" width="'+larg+'" height="'+(H-topo)+'" fill="transparent" data-fin-mes="'+i+'"/>';
   });
-  return s+'<line class="fin-g-base" x1="'+esq+'" x2="'+(W-dir)+'" y1="'+base+'" y2="'+base+'"/></svg>';
+  return (s+'<line class="fin-g-base" x1="'+esq+'" x2="'+(W-dir)+'" y1="'+base+'" y2="'+base+'"/></svg>').replace('class="fin-graf"','class="fin-graf'+(aberto>=0?' tem-sel':'')+'"');
+}
+// o que falta receber (de qualquer mês), por paciente, com as iniciais; tocar abre a ficha dela
+function aReceberHTML(){
+  const pend=(F.dados||[]).filter(r=>receita(r)&&!r.pago_em),por={};
+  pend.forEach(r=>{const k=r.patient_id||"";const x=por[k]=por[k]||{id:k,n:0,v:0,desde:r.data,tipos:new Set()};x.n++;x.v+=total(r);if(r.data<x.desde)x.desde=r.data;x.tipos.add(r.tipo);});
+  const l=Object.values(por).sort((a,b)=>b.v-a.v),tot=l.reduce((s,x)=>s+x.v,0);
+  const desc=x=>(x.tipos.size===1&&x.tipos.has("mensalidade")?(x.n===1?"Mensalidade":x.n+" mensalidades"):x.tipos.size===1&&x.tipos.has("pacote")?"Pacote":x.n===1?"1 lançamento":x.n+" lançamentos")+" · desde "+x.desde.slice(8,10)+"/"+x.desde.slice(5,7);
+  return '<section class="bloco fin-areceber"><div class="bloco-cab"><h3>A receber</h3><b class="num" data-pv>'+brl(tot)+'</b></div>'+
+    (l.length?'<ul class="lista-simples">'+l.map(x=>{const p={id:x.id,name:nomeDe(x.id)||"Sem paciente"},corpo=T.avatar(p,34)+'<span class="ls-txt"><b data-pv>'+esc(p.name)+'</b><span>'+desc(x)+'</span></span><b class="num" data-pv>'+brl(x.v)+'</b>';
+      return '<li>'+(x.id&&!F.secretaria?'<button data-act="abrir" data-arg="'+esc(x.id)+'">'+corpo+'</button>':'<div class="ls-linha">'+corpo+'</div>')+'</li>';}).join("")+'</ul>'
+      :'<p class="muted" style="margin:0">Nada em aberto. Tudo recebido.</p>')+
+    '<p class="hint">Mensalidades calculadas pelas sessões da agenda. Reajuste por atraso só se você definir a regra (em Valores).</p></section>';
 }
 function anoHTML(){
   const nav='<div class="fin-topo fin-noprint"><div class="fin-nav"><button class="btn ghost cx-small" data-fin="ano" data-arg="-1" aria-label="Ano anterior">‹</button><b aria-live="polite">'+F.anoRel+'</b><button class="btn ghost cx-small" data-fin="ano" data-arg="1" aria-label="Próximo ano">›</button></div>'+
@@ -282,10 +297,13 @@ function anoHTML(){
   const c=anoContas(),card=(l,v,cl)=>'<div class="fin-card'+(cl?" "+cl:"")+'"><span>'+l+'</span><b data-pv>'+brl(v)+'</b></div>';
   const lin=(a,b,cl)=>'<tr'+(cl?' class="'+cl+'"':'')+'>'+a+b+'</tr>',v=n=>'<td class="fin-n" data-pv>'+(n?brl(n):'—')+'</td>';
   return nav+'<div id="fin-relatorio"><header class="fin-rel-cab"><h2>Análise financeira de '+F.anoRel+'</h2><span class="muted">Gerada em '+new Date().toLocaleDateString("pt-BR")+'. Cada valor conta no mês a que se refere.</span></header>'+
+    '<div class="fin-duas"><section class="bloco"><div class="bloco-cab"><h3>O ano até aqui</h3><span class="muted fin-saldo-ano">saldo de <b data-pv>'+brl(c.saldo)+'</b></span></div>'+
+      '<div class="fin-graf-box">'+graficoAno(c)+'<div id="fin-tip" class="fin-tip" hidden></div></div>'+
+      '<div class="fin-legenda"><span><i class="rec"></i>Recebido</span><span><i class="hach"></i>A receber</span><span><i class="desp"></i>Despesas</span></div></section>'+
+      aReceberHTML()+'</div>'+
     '<div class="fin-cards">'+card("Recebido",c.t.rec)+card("Despesas",c.t.desp)+card("Saldo",c.saldo,c.saldo<0?"neg":"")+card("A receber",c.t.pend)+'</div>'+
     (c.melhor?'<p class="fin-rel-frase">Melhor mês: <b>'+new Date(F.anoRel,c.melhor.i,1).toLocaleDateString("pt-BR",{month:"long"})+'</b>, com <b data-pv>'+brl(c.melhor.rec)+'</b> recebidos. Média de <b data-pv>'+brl(c.media)+'</b> por mês com recebimento ('+c.nMeses+(c.nMeses===1?" mês":" meses")+').</p>':'')+
-    '<h4 class="fin-tit">Mês a mês</h4><div class="fin-legenda"><span><i style="background:'+COR_REC+'"></i>Recebido</span><span><i class="hach"></i>A receber</span><span><i style="background:'+COR_DESP+'"></i>Despesas</span></div>'+
-    '<div class="fin-graf-box">'+graficoAno(c)+'<div id="fin-tip" class="fin-tip" hidden></div></div>'+
+    '<h4 class="fin-tit">Mês a mês</h4>'+
     '<div class="fin-tab-rola"><table class="fin-tab"><thead><tr><th>Mês</th><th class="fin-n">Recebido</th><th class="fin-n">A receber</th><th class="fin-n">Despesas</th><th class="fin-n">Saldo</th></tr></thead><tbody>'+
       c.meses.map((m,i)=>lin('<td>'+new Date(F.anoRel,i,1).toLocaleDateString("pt-BR",{month:"long"})+'</td>',v(m.rec)+v(m.pend)+v(m.desp)+v(m.rec-m.desp))).join("")+
       lin('<td>Total</td>',v(c.t.rec)+v(c.t.pend)+v(c.t.desp)+v(c.saldo),"fin-total")+'</tbody></table></div>'+
@@ -331,13 +349,16 @@ function conteudo(){
   const r=resumo(),card=(l,v,c,sub)=>'<div class="fin-card'+(c?" "+c:"")+'"><span>'+l+'</span><b data-pv>'+brl(v)+'</b>'+(sub?'<small>'+sub+'</small>':'')+'</div>';
   const a0=ini(),b0=fim(),noMes=x=>x.data>=a0&&x.data<=b0,nRec=F.dados.filter(x=>receita(x)&&x.pago_em&&noMes(x)).length,nDesp=F.dados.filter(x=>!receita(x)&&noMes(x)).length;
   const qtd=(n,um,v)=>n?n+" "+(n===1?um:v):"nenhum lançamento";
+  const vari=F.recAnt>0?Math.round((r.recebido-F.recAnt)*100/F.recAnt):null;
+  const subRec=vari!=null?'<span class="'+(vari>=0?"sobe":"desce")+'">'+(vari>=0?"+":"")+vari+'% sobre o mês anterior</span> · '+qtd(nRec,"recebimento","recebimentos"):qtd(nRec,"recebimento","recebimentos");
   return '<header class="cab cab-linha fin-cab-tela"><div><p class="sobre">'+(F.secretaria?"Financeiro da psicóloga":"Só você vê")+'</p><h1 class="titulo">Financeiro</h1></div>'+
+      (F.secretaria?'':'<button class="btn ghost fin-imp-btn" data-fin="aba" data-arg="importar">Importar planilha</button>')+
       '<div class="fin-nav"><button class="icon-btn fin-seta" data-fin="mes" data-arg="-1" aria-label="Mês anterior">‹</button>'+
       '<b aria-live="polite">'+nomeMes()+' de '+F.ano+'</b><button class="icon-btn fin-seta" data-fin="mes" data-arg="1" aria-label="Próximo mês">›</button></div></header>'+
-    '<section class="fin-cards" aria-label="Resumo de '+nomeMes()+'">'+card("Recebido do mês",r.recebido,"",qtd(nRec,"recebimento","recebimentos"))+card("Despesas no mês",r.despesas,"",qtd(nDesp,"despesa","despesas"))+
+    '<section class="fin-cards" aria-label="Resumo de '+nomeMes()+'">'+card("Recebido do mês",r.recebido,"",subRec)+card("Despesas no mês",r.despesas,"",qtd(nDesp,"despesa","despesas"))+
       card("Saldo do mês",r.saldo,r.saldo<0?"neg":"destaque",r.recebido>0?Math.round(r.saldo*100/r.recebido)+"% do que entrou":"")+card("A receber (todos os meses)",r.aReceber,"","sessões e mensalidades em aberto")+'</section>'+
     '<p class="hint">Nada daqui vai para o prontuário, para o app da paciente ou para a IA. É um controle seu: não substitui o contador nem os recibos. Cada valor conta no mês a que se refere, mesmo se o pagamento veio em outro mês.</p>'+
-    '<section class="panel"><div class="tabs" role="tablist">'+[["receitas","Receitas"],["despesas","Despesas"],["valores","Valores"],["ano","Análise do ano"],...(F.secretaria?[]:[["importar","Importar planilha"]])].map(([k,l])=>
+    '<section class="panel"><div class="tabs" role="tablist">'+[["ano","Análise do ano"],["receitas","Receitas"],["despesas","Despesas"],["valores","Valores"],...(F.secretaria?[]:[["importar","Importar planilha"]])].map(([k,l])=>
       '<button class="tab" role="tab" data-fin="aba" data-arg="'+k+'" aria-selected="'+(F.aba===k)+'">'+l+'</button>').join("")+'</div>'+
     (F.aba==="despesas"?despesasHTML():F.aba==="valores"?valoresHTML():F.aba==="ano"?anoHTML():F.aba==="importar"?importarHTML():receitasHTML())+'</section>';
 }
@@ -470,8 +491,10 @@ window.TrilhaFinanceiro={
   html(){return '<div id="fin-root" style="display:flex;flex-direction:column;gap:18px">'+conteudo()+'</div>';},
   async mount(ctx){
     F.sb=ctx.sb;F.pacientes=ctx.pacientes;F.todas=ctx.todas;F.apagar=null;F.dono=ctx.dono||null;F.secretaria=!!ctx.secretaria;
-    if(F.secretaria){F.cfg=ctx.fin||{};if(F.aba==="importar")F.aba="receitas";}
+    // a secretária abre em Receitas (é onde ela lança as sessões); a psicóloga, na Análise do ano
+    if(F.secretaria){F.cfg=ctx.fin||{};if(F.aba==="importar"||!F.abriu)F.aba="receitas";}
     else try{const {data}=await F.sb.auth.getUser();F.cfg=(data&&data.user&&data.user.user_metadata&&data.user.user_metadata.fin)||{};}catch(_){F.cfg={};}
+    F.abriu=true;
     await carregar();
     if(F.aba==="ano")await carregarAno();
   }

@@ -138,6 +138,13 @@ alternativa/backup; não é o endereço usado no dia a dia.
 - **App da paciente** (etapa 6): as mesmas letras do painel, "Olá, nome" e o nome da aba em título grande, cartões lisos,
   pontos em número grande e as abas embaixo, com ícones, como num app de celular. Continua sempre claro. O service worker
   (sw.js, cache trilha-v2) guarda também o app-novo.css.
+- **Detalhes do protótipo** (depois das 6 etapas): na lista de pacientes, a fase atual e o anel com quanto do plano de
+  tratamento já foi feito (`TrilhaCase.planoResumo`) e a carinha do humor médio no app nos últimos 30 dias; na tela Hoje, a
+  linha do humor dia a dia e *Começar a nota* (abre Notas de sessão com uma nota de hoje, já com a pauta da anterior; não
+  duplica); no Financeiro, a variação do recebido sobre o mês anterior, *Importar planilha* no alto e a Análise do ano primeiro
+  (para a secretária, Receitas), com o gráfico nas cores da paleta, o mês aberto em destaque e *A receber* por paciente ao lado.
+  Transições só em CSS: ao mudar de tela, o título sobe por trás de uma máscara e os blocos sobem em sequência; trocar a parte
+  da ficha ou a aba do app entra suave. Nada se mexe com "reduzir movimento" ligado no aparelho.
 - **Pacientes** (etapa 2a): a lista (busca pelo nome, sem acento; filtro Todas/Semanais/Quinzenais/
   Arquivadas; cada linha com o horário fixo da Agenda). *Nova paciente* fica no topo da lista. A ficha abre com o nome
   grande e o horário, as abas *Ficha* e *Link, app e cadastro* (editar, arquivar, excluir, link) e as partes numa coluna à

@@ -491,6 +491,12 @@ function render(){
       '<div style="display:flex;flex-direction:column;gap:6px;margin-top:6px"><span class="eyebrow">Últimos 7 dias</span>'+T.weekHTML(S.config,S.days,7)+'</div>';
   }
   renderMascote();renderSync();
+  // trocou de aba: o título e o conteúdo entram suaves (como no protótipo)
+  if(S.tabAnim!==S.tab){
+    const primeira=S.tabAnim==null;S.tabAnim=S.tab;
+    const r=document.getElementById("app");r.classList.remove("troca");void r.offsetWidth;r.classList.add("troca");if(primeira)r.classList.add("abre");
+    clearTimeout(S.tabT);S.tabT=setTimeout(()=>r.classList.remove("troca","abre"),900);
+  }
 }
 
 document.addEventListener("click",async e=>{

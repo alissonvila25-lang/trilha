@@ -213,6 +213,18 @@ function plSincFeito(it){
 }
 // o que conta no progresso: cada técnica; item sem técnica conta como um passo
 const plPassos=it=>{const g=plTecsCheias(it);return g.length?{n:g.length,f:g.filter(t=>t.feito).length}:{n:1,f:it.feito?1:0};};
+// nota nova: a pauta já vem com o que ela deixou "para a próxima sessão" na nota anterior. Se já existe uma nota de hoje
+// ainda em branco (aberta pela tela Hoje, por exemplo), abre essa em vez de criar outra
+function ntNova(d){
+  const hoje=T.todayKey(),i0=d.notas.itens.findIndex(n=>n.data===hoje&&!str(n.texto));
+  if(i0<0){
+    const ant=ntOrder(d).map(z=>z.n).find(z=>str(z.proxima));
+    d.notas.itens.push({id:uid("n"),data:hoje,pauta:ant?str(ant.proxima):"",texto:"",proxima:"",sugestoes:[]});schedule();
+  }
+  const i=i0<0?d.notas.itens.length-1:i0;
+  C.ntAbertas.clear();C.ntAbertas.set(d.notas.itens[i].id,true);render();
+  focusFirst('[data-cp="notas.itens.'+i+'.texto"]');
+}
 function planTotals(d){
   let done=0,total=0;d.plano.fases.forEach(f=>f.itens.forEach(it=>{const p=plPassos(it);total+=p.n;done+=p.f;}));
   const atual=d.plano.fases.find(f=>f.itens.some(it=>{const p=plPassos(it);return p.f<p.n;}));
@@ -2273,6 +2285,9 @@ function render(){
       :'<div class="cx-dupla">'+menuHTML(D())+'<section class="cx-section cx-area">'+
         '<h2 class="cx-res-title cx-parte">'+esc(nomeParte(C.sec))+'</h2>'+RENDER[C.sec]()+'</section></div>');
   root.querySelectorAll("textarea").forEach(grow);
+  if(C.querNota&&C.sec==="notas"&&!C.printAll){C.querNota=false;setTimeout(()=>ntNova(D()),0);}
+  // trocou de parte: o conteúdo entra suave (como no protótipo)
+  if(C.ultSec!==C.sec+"|"+C.pid){const a=root.querySelector(".cx-area");if(a&&C.ultSec)a.classList.add("troca");C.ultSec=C.sec+"|"+C.pid;}
   if(C.dict&&(C.dict.pid!==C.pid||(C.sec!=="prontuario"&&C.sec!=="notas")||C.printAll))dictStop();
   // no celular a navegação rola de lado: mantém a parte aberta à vista
   ["cx-nav","cx-side"].forEach(id=>{
@@ -2789,12 +2804,7 @@ document.addEventListener("click",async e=>{
     const ult=[...d.supervisao.itens].sort((a,b)=>str(b.data).localeCompare(str(a.data))).find(z=>str(z.com));if(ult)x.com=str(ult.com);
     d.supervisao.itens.push(x);schedule();render();focusFirst('[data-cp="supervisao.itens.'+(d.supervisao.itens.length-1)+'.levei"]');return;
   }
-  if(act==="nt-new"){
-    // a pauta já vem com o que ela deixou "para a próxima sessão" na nota anterior
-    const ant=ntOrder(d).map(z=>z.n).find(z=>str(z.proxima));
-    const n={id:uid("n"),data:T.todayKey(),pauta:ant?str(ant.proxima):"",texto:"",proxima:"",sugestoes:[]};d.notas.itens.push(n);C.ntAbertas.clear();C.ntAbertas.set(n.id,true);schedule();render();
-    focusFirst('[data-cp="notas.itens.'+(d.notas.itens.length-1)+'.texto"]');return;
-  }
+  if(act==="nt-new"){ntNova(d);return;}
   if(act==="nt-abrir"){
     const k=ntOrder(d).findIndex(z=>z.n.id===arg);if(k<0)return;
     C.ntAbertas.set(arg,!ntAberta(ntOrder(d)[k].n,k));render();return;
@@ -2926,6 +2936,10 @@ window.TrilhaCase={
   pending(){return Object.keys(C.dirty).length>0||!!C.saving;},
   section(){return C.sec;},
   setSection(k){if(SECTIONS.some(([x])=>x===k)||k==="recursos")C.sec=k;},
+  // a tela Hoje pede uma nota nova: abre em Notas de sessão e cria assim que a ficha carregar
+  novaNota(){C.sec="notas";C.querNota=true;},
+  // fase atual e quanto do plano já foi feito, a partir do plano guardado (para a lista de pacientes)
+  planoResumo(plano){const fases=arr(obj(plano).fases).map(f=>({nome:obj(f).nome,itens:arr(obj(f).itens).map(obj)}));return planTotals({plano:{fases}});},
   _test:{normalize,vlq,scoresOf,linked,age,redact,identifiers,iaData,tgWrap,tgDraw,ntParse,ntPartes,ntSessoes,ntGrupoArquivo,ntPend,NT_PROMPT,PR_PROMPT}
 };
 })();

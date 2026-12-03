@@ -6,7 +6,6 @@
 "use strict";
 const T=window.Trilha,esc=T.esc;
 const H={sb:null,pacientes:[],horarios:{},dados:null,prox:null,pedido:0,erro:false};
-const CORES_AV=["#3A6884","#8F6650","#56704E","#6A5899","#9C5166","#4A5663","#7A5F00","#5C3A28"];
 const IC={
   seta:'<path d="M9 6l6 6-6 6"/>',nota:'<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 13h7M9 17h5"/>',escala:'<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
   exercicio:'<path d="M4 12h3l2-6 4 12 2-6h5"/>',cifrao:'<path d="M12 3v18M16.5 7.5c-.7-1.3-2.4-2-4.5-2-2.6 0-4.3 1.3-4.3 3.1 0 4.4 9 2.4 9 6.8 0 1.9-1.9 3.2-4.7 3.2-2.3 0-4.1-.9-4.8-2.4"/>',
@@ -15,11 +14,7 @@ const IC={
 };
 const icon=(k,s)=>'<svg class="ic" viewBox="0 0 24 24" width="'+(s||18)+'" height="'+(s||18)+'" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'+IC[k]+'</svg>';
 const privado=()=>document.documentElement.classList.contains("privado");
-function avatar(p,s){
-  const ini=privado()?"•":String(p.name||"?").trim().split(/\s+/).filter(Boolean).map(w=>w[0]).slice(0,2).join("").toUpperCase()||"?";
-  let h=0;for(const c of String(p.id))h=(h*31+c.charCodeAt(0))>>>0;
-  return '<span class="avatar" aria-hidden="true" style="width:'+s+'px;height:'+s+'px;font-size:'+Math.round(s*.36)+'px;background:'+CORES_AV[h%CORES_AV.length]+'">'+esc(ini)+'</span>';
-}
+const avatar=(p,s)=>T.avatar(p,s);
 const pac=id=>H.pacientes.find(p=>p.id===id)||null;
 const min=h=>{const m=/^(\d{1,2}):(\d{2})/.exec(h||"");return m?Number(m[1])*60+Number(m[2]):null;};
 const hhmm=h=>String(h||"").slice(0,5);
@@ -55,8 +50,9 @@ async function carregarProxima(id,pedido){
   if(pedido!==H.pedido)return;
   const notas=((((cn[0]||{}).data||{}).notas||{}).itens||[]).filter(n=>n&&n.data<=hoje).sort((a,b)=>a.data<b.data?1:-1);
   const ult=notas.find(n=>String(n.proxima||"").trim());
-  const hs=dias.map(d=>T.normHumor(d.humor)).filter(Boolean).map(h=>h.n);
-  H.prox={id,proxima:ult?String(ult.proxima).trim():"",notaData:ult?ult.data:"",humor:hs.length?hs.reduce((a,b)=>a+b,0)/hs.length:null,nHumor:hs.length};
+  const porDia={};dias.forEach(d=>{const h=T.normHumor(d.humor);if(h)porDia[d.day]=h.n;});
+  const serie=Array.from({length:30},(_,i)=>porDia[T.shiftKey(hoje,i-29)]||0),hs=serie.filter(Boolean);
+  H.prox={id,proxima:ult?String(ult.proxima).trim():"",notaData:ult?ult.data:"",humor:hs.length?hs.reduce((a,b)=>a+b,0)/hs.length:null,nHumor:hs.length,serie};
   pintar();
 }
 
@@ -112,14 +108,14 @@ function proxHTML(){
   const p=pac(s.patient_id),ini=min(s.hora),emCurso=ini<=agora,falta=ini-agora,x=H.prox&&H.prox.id===s.patient_id?H.prox:null;
   const quando=emCurso?"Em sessão agora":falta<60?"Começa em "+falta+" min":"Próxima sessão";
   const hor=H.horarios[s.patient_id],sub=s.tipo==="extra"?"sessão extra":hor?"horário fixo, "+(hor.frequencia||"semanal"):"";
-  const humor=x&&x.humor!=null?'<div class="prox-humor"><span class="rot">Humor no app · 30 dias</span><b>'+T.humorFace(Math.round(x.humor),22)+' média '+x.humor.toFixed(1).replace(".",",")+' · '+esc(T.humorLabel(Math.round(x.humor)).toLowerCase())+'</b><span class="muted">'+x.nHumor+(x.nHumor>1?" dias registrados":" dia registrado")+'</span></div>':'';
+  const humor=x&&x.humor!=null?'<div class="prox-humor"><div><span class="rot">Humor no app · 30 dias</span><b>'+T.humorFace(Math.round(x.humor),22)+' média '+x.humor.toFixed(1).replace(".",",")+' · '+esc(T.humorLabel(Math.round(x.humor)).toLowerCase())+'</b><span class="muted">'+x.nHumor+(x.nHumor>1?" dias registrados":" dia registrado")+'</span></div>'+T.humorLinha(x.serie,44)+'</div>':'';
   return '<section class="prox" aria-label="Próxima sessão"><span class="prox-luz" aria-hidden="true"></span>'+
     '<div class="prox-topo"><span class="prox-quando">'+quando+'</span><span class="prox-hora num">'+esc(hhmm(s.hora))+'</span></div>'+
     '<div class="prox-quem">'+avatar(p,52)+'<div><h2 data-pv>'+esc(p.name)+'</h2>'+(sub?'<p>'+esc(sub)+'</p>':'')+'</div></div>'+
     (x?(x.proxima?'<blockquote class="prox-pauta"><span>Você deixou para esta sessão'+(x.notaData?' (nota de '+esc(T.keyDate(x.notaData).toLocaleDateString("pt-BR",{day:"2-digit",month:"2-digit"}))+')':'')+'</span><span data-pv>'+esc(x.proxima)+'</span></blockquote>':''):'<p class="muted prox-carregando">Buscando a última nota…</p>')+
     humor+
     '<div class="prox-acoes"><button class="btn" data-act="abrir" data-arg="'+esc(p.id)+'">Abrir a ficha</button>'+
-    '<button class="btn ghost" data-act="abrir" data-arg="'+esc(p.id)+'" data-sec="notas">'+icon("nota")+' Notas de sessão</button></div></section>';
+    '<button class="btn ghost" data-act="nota" data-arg="'+esc(p.id)+'">'+icon("nota")+' Começar a nota</button></div></section>';
 }
 function linhaHTML(){
   const k=T.todayKey(),agora=agoraMin(),dur=H.dados.dur,prox=proxima();

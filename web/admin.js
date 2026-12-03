@@ -13,7 +13,7 @@ const S={
   tema:"cafe", // paleta escolhida em Cores (guardada na conta dela e na config de cada paciente)
   arq:new Set(), // pacientes arquivadas (ids, na conta dela: user_metadata.arquivados)
   verArq:false,railOpen:false,
-  vista:"lista",lib:"hoje",busca:"",filtro:"todas",horarios:{}, // Pacientes: lista (tela inicial) ou ficha; busca, filtro e o horário fixo de cada uma
+  vista:"lista",lib:"hoje",resumos:{},busca:"",filtro:"todas",horarios:{}, // Pacientes: lista (tela inicial) ou ficha; busca, filtro e o horário fixo de cada uma
   ativTab:"resumo", // Ativação comportamental: "resumo" (a trilha dela) ou "config" (Configurar)
   cota:null,cotaAviso:0 // uso da IA no mês {gasto, limite} (null = banco sem a tabela ainda) e o último aviso dado (80/100)
 };
@@ -53,6 +53,7 @@ async function refresh(){
   try{await loadPatients();await loadDays();}catch(e){T.toast("Não consegui carregar os dados. Confira a internet.");}
   await loadHorarios();
   render();
+  loadResumos();
 }
 // horário fixo de cada paciente (da Agenda), para a lista e o cabeçalho da ficha; sem a tabela, fica sem
 async function loadHorarios(){
@@ -299,11 +300,17 @@ async function loadAniv(){
 }
 /* ---------- Pacientes: a lista é a tela inicial; cada linha abre a ficha (o endereço guarda qual) ---------- */
 const DIAS_PL=["domingos","segundas","terças","quartas","quintas","sextas","sábados"];
-const CORES_AV=["#3A6884","#8F6650","#56704E","#6A5899","#9C5166","#4A5663","#7A5F00","#5C3A28"];
-function avatar(p,s){
-  const ini=privado()?"•":String(p.name||"?").trim().split(/\s+/).filter(Boolean).map(w=>w[0]).slice(0,2).join("").toUpperCase()||"?";
-  let h=0;for(const c of String(p.id))h=(h*31+c.charCodeAt(0))>>>0;
-  return '<span class="avatar" aria-hidden="true" style="width:'+s+'px;height:'+s+'px;font-size:'+Math.round(s*.36)+'px;background:'+CORES_AV[h%CORES_AV.length]+'">'+T.esc(ini)+'</span>';
+const avatar=(p,s)=>T.avatar(p,s);
+/* de relance na lista: a fase e quanto do plano já foi feito (da ficha) e o humor médio no app nos últimos 30 dias */
+async function loadResumos(){
+  const out={};
+  try{const {data,error}=await sb.from("case_notes").select("patient_id,plano:data->plano");
+    if(!error)(data||[]).forEach(r=>{const t=window.TrilhaCase.planoResumo(r.plano);if(t.total)out[r.patient_id]={pct:t.pct,fase:t.atual};});}catch(_){}
+  if(S.hasHumor)try{const {data,error}=await sb.from("days").select("patient_id,day,humor").gte("day",T.shiftKey(T.todayKey(),-30));
+    if(!error){const hs={};(data||[]).forEach(r=>{const h=T.normHumor(r.humor);if(h)(hs[r.patient_id]=hs[r.patient_id]||[]).push(h.n);});
+      Object.entries(hs).forEach(([id,v])=>{(out[id]=out[id]||{}).humor=v.reduce((a,b)=>a+b,0)/v.length;out[id].nHumor=v.length;});}}catch(_){}
+  S.resumos=out;
+  if(S.vista==="lista"&&!S.lib&&!S.creating){const l=document.getElementById("pac-lista");if(l)l.innerHTML=linhasHTML();}
 }
 function horarioTxt(id){
   const h=S.horarios[id];if(!h||!h.inicio)return "";
@@ -319,9 +326,12 @@ function filtradas(){
 function linhasHTML(){
   const l=filtradas();
   if(!l.length)return '<li class="vazio-msg">'+(S.busca.trim()?"Ninguém com esse nome.":S.filtro==="arq"?"Nenhuma paciente arquivada.":"Ninguém aqui ainda.")+'</li>';
-  return l.map(x=>'<li><button class="pac-linha" data-act="abrir" data-arg="'+T.esc(x.id)+'">'+avatar(x,44)+
+  return l.map(x=>{const r=S.resumos[x.id]||{};
+    return '<li><button class="pac-linha" data-act="abrir" data-arg="'+T.esc(x.id)+'">'+avatar(x,44)+
     '<span class="pac-nome"><b data-pv>'+T.esc(x.name)+'</b><span>'+T.esc(horarioTxt(x.id)||"Sem horário fixo na Agenda")+'</span></span>'+
-    '<span class="pac-meta">'+(arquivada(x)?'<span class="tag">arquivada</span>':'')+'<span class="pac-quando">'+T.esc(desdeTxt(x))+'</span></span>'+icon("seta")+'</button></li>').join("");
+    '<span class="pac-meta">'+(arquivada(x)?'<span class="tag">arquivada</span>':'')+(r.fase?'<span class="tag fase" title="Fase atual do plano de tratamento">'+T.esc(r.fase)+'</span>':'')+'</span>'+
+    '<span class="pac-humor" title="'+(r.humor!=null?"Humor médio no app nos últimos 30 dias ("+r.nHumor+(r.nHumor>1?" registros":" registro")+")":"Sem registro de humor no app nos últimos 30 dias")+'">'+(r.humor!=null?T.humorFace(Math.round(r.humor),24):'')+'</span>'+
+    '<span class="pac-anel" title="'+(r.pct!=null?r.pct+"% do plano de tratamento feito":"Sem plano de tratamento")+'">'+(r.pct!=null?T.anel(r.pct):'')+'</span>'+icon("seta")+'</button></li>';}).join("");
 }
 function listaHTML(){
   const ativas=S.patients.filter(x=>!arquivada(x)).length,nArq=S.patients.length-ativas;
@@ -373,7 +383,16 @@ document.addEventListener("input",e=>{
   S.busca=e.target.value;const l=document.getElementById("pac-lista");if(l)l.innerHTML=linhasHTML();
 });
 
-function render(){
+// a entrada animada vale só quando muda de tela (redesenhar a mesma tela, digitando por exemplo, não anima de novo)
+function animarTela(){
+  const k=S.lib||((S.creating?"novo":S.vista)+":"+(S.vista==="ficha"?S.current+":"+S.tab:""));
+  if(k===S.telaAnim)return;S.telaAnim=k;
+  const m=document.getElementById("main");if(!m||matchMedia("(prefers-reduced-motion: reduce)").matches)return;
+  m.classList.remove("entra");void m.offsetWidth;m.classList.add("entra");
+  clearTimeout(S.animT);S.animT=setTimeout(()=>m.classList.remove("entra"),1600);
+}
+function render(){renderTela();animarTela();}
+function renderTela(){
   const main=document.getElementById("main");
   if(S.secretaria&&S.lib!=="agenda"&&S.lib!=="fin")S.lib="agenda"; // a secretária só tem a Agenda e o Financeiro
   const p=cur();
@@ -707,6 +726,7 @@ document.addEventListener("click",async e=>{
       loadHorarios().then(()=>{if(S.vista==="lista"&&!S.lib&&!S.creating){const l=document.getElementById("pac-lista");if(l)l.innerHTML=linhasHTML();}});return;}
   }
   if(ds.act==="abrir"){abrirPaciente(ds.arg,ds.sec);return;}
+  if(ds.act==="nota"){window.TrilhaCase.novaNota();await abrirPaciente(ds.arg,"notas");return;}
   if(ds.act==="hoje"){
     if(S.dirty){T.toast(SALVE_CFG);return;}
     if(!S.lib&&window.TrilhaCase.pending())window.TrilhaCase.flush();

@@ -12,7 +12,7 @@ html.painel{
   --display:"Bricolage Grotesque","Geist",system-ui,sans-serif;
   --body:"Geist",system-ui,-apple-system,"Segoe UI",sans-serif;
   --mono:"Geist Mono",ui-monospace,"SF Mono",Menlo,Consolas,monospace;
-  --lateral:240px;
+  --lateral:240px;--clay:#9C6A4D;
   color-scheme:light;
 }
 html.painel[data-fundo="escuro"]{
@@ -20,7 +20,7 @@ html.painel[data-fundo="escuro"]{
   --surface-2:color-mix(in srgb,var(--t-accent,#8F6650) 10%,#202124);--ink:#F0F0EC;--muted:#A9AAAE;--line:color-mix(in srgb,var(--t-accent,#8F6650) 14%,#2E2F33);
   --accent:color-mix(in srgb,var(--t-accent,#8F6650) 45%,#fff);--accent-ink:#101112;--accent-soft:color-mix(in srgb,var(--t-accent,#8F6650) 28%,#17181A);
   --gold:#D9A85A;--gold-soft:color-mix(in srgb,#D9A85A 16%,#17181A);--coral:#E88B72;--coral-soft:color-mix(in srgb,#E88B72 18%,#17181A);
-  --low:#7CBB8F;--mid:#D3C46A;--high:#E88B72;
+  --low:#7CBB8F;--mid:#D3C46A;--high:#E88B72;--clay:#D19B7B;
   --glass:color-mix(in srgb,var(--bg) 74%,transparent);--glass-line:rgba(255,255,255,.08);
   --shadow:0 1px 2px rgba(0,0,0,.4),0 10px 30px -12px rgba(0,0,0,.6);--shadow-soft:0 1px 2px rgba(0,0,0,.35);
   color-scheme:dark;
@@ -30,7 +30,7 @@ html.painel[data-fundo="escuro"]{
   --surface-2:color-mix(in srgb,var(--t-accent,#8F6650) 10%,#202124);--ink:#F0F0EC;--muted:#A9AAAE;--line:color-mix(in srgb,var(--t-accent,#8F6650) 14%,#2E2F33);
   --accent:color-mix(in srgb,var(--t-accent,#8F6650) 45%,#fff);--accent-ink:#101112;--accent-soft:color-mix(in srgb,var(--t-accent,#8F6650) 28%,#17181A);
   --gold:#D9A85A;--gold-soft:color-mix(in srgb,#D9A85A 16%,#17181A);--coral:#E88B72;--coral-soft:color-mix(in srgb,#E88B72 18%,#17181A);
-  --low:#7CBB8F;--mid:#D3C46A;--high:#E88B72;
+  --low:#7CBB8F;--mid:#D3C46A;--high:#E88B72;--clay:#D19B7B;
   --glass:color-mix(in srgb,var(--bg) 74%,transparent);--glass-line:rgba(255,255,255,.08);
   --shadow:0 1px 2px rgba(0,0,0,.4),0 10px 30px -12px rgba(0,0,0,.6);--shadow-soft:0 1px 2px rgba(0,0,0,.35);
   color-scheme:dark;
@@ -264,6 +264,59 @@ html.painel .fin-card small{font-size:13px;color:var(--muted)}
   html.painel .fin-card:nth-child(n+3){border-top:1px solid var(--line)}
   html.painel .fin-card{padding:14px 12px}
   html.painel .fin-cab-tela .fin-nav{width:100%;justify-content:space-between}
+}
+
+/* ---------- detalhes do protótipo: lista com fase, humor e plano; linha do humor; gráfico do ano na cor da paleta ---------- */
+.pac-linha{grid-template-columns:auto minmax(0,1.4fr) minmax(0,1fr) 28px 36px auto}
+.pac-humor,.pac-anel{display:inline-flex;align-items:center;justify-content:center;min-width:24px}
+.tag.fase{background:var(--accent-soft);color:var(--ink)}
+.anel-fundo{fill:none;stroke:var(--surface-2);stroke-width:4}.anel-feito{fill:none;stroke:var(--accent);stroke-width:4;stroke-linecap:round}
+.anel-txt{fill:var(--ink);font:600 10px var(--mono)}
+@media (max-width:560px){.pac-linha{grid-template-columns:auto minmax(0,1fr) 26px 36px auto}.pac-meta{display:none}}
+.humor-linha{display:block;width:100%;max-width:380px;height:auto;max-height:46px;margin-left:auto}
+.humor-linha .traco{fill:none;stroke:var(--muted);stroke-width:1.4;opacity:.55;vector-effect:non-scaling-stroke}
+.humor-linha .pt.l{fill:var(--low)}.humor-linha .pt.m{fill:var(--mid)}.humor-linha .pt.h{fill:var(--high)}
+.prox-humor{display:grid;grid-template-columns:auto minmax(0,1fr);gap:18px;align-items:end}
+.prox-humor>div{display:flex;flex-direction:column;gap:4px}
+@media (max-width:560px){.prox-humor{grid-template-columns:minmax(0,1fr)}.humor-linha{margin-left:0}}
+.lista-simples .ls-linha{display:flex;align-items:center;gap:12px;padding:11px 0}
+.fin-imp-btn{margin-left:auto}
+.sobe{color:var(--low);font-weight:500}.desce{color:var(--high);font-weight:500}
+.fin-duas{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:18px;align-items:start}
+@media (max-width:1000px){.fin-duas{grid-template-columns:minmax(0,1fr)}}
+.fin-saldo-ano{font-size:13px}
+.fin-areceber .lista-simples b.num{white-space:nowrap}
+.fin-b.rec{fill:var(--accent)}.fin-b.desp{fill:color-mix(in srgb,var(--clay) 70%,var(--surface))}
+.fin-b.pend{fill:url(#fin-hach);stroke:var(--accent)}
+.fin-hach-fundo{fill:var(--surface)}.fin-hach-traco{fill:var(--accent)}
+.fin-graf.tem-sel .fin-g-m:not(.sel) .fin-b{opacity:.5}
+.fin-g-m.sel .fin-g-mes{fill:var(--ink);font-weight:700}
+html.painel .fin-legenda i.rec{background:var(--accent)}
+html.painel .fin-legenda i.desp{background:color-mix(in srgb,var(--clay) 70%,var(--surface))}
+html.painel .fin-legenda i.hach{border-color:var(--accent);background:repeating-linear-gradient(45deg,var(--accent) 0 2px,var(--surface) 2px 5px)}
+
+/* ---------- transições (como no protótipo): ao abrir uma tela, o título sobe por trás de uma máscara e os blocos sobem em
+   sequência; ao trocar a parte da ficha, o conteúdo entra suave. Nada se mexe para quem pediu menos movimento. ---------- */
+@keyframes rv-mask{from{clip-path:inset(0 0 100% 0);transform:translateY(30%)}to{clip-path:inset(0 0 -20% 0);transform:none}}
+@keyframes rv-up{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+@keyframes rv-hero{from{opacity:0;transform:scale(.97)}to{opacity:1;transform:none}}
+@keyframes rv-col{from{transform:scaleY(0)}to{transform:none}}
+@media (prefers-reduced-motion:no-preference){
+  #main.entra :is(.titulo,.fx-nome){animation:rv-mask .7s cubic-bezier(.2,.7,.2,1) both}
+  #main.entra :is(.cab .sobre,.cab .lead,.cab-linha>:not(div:first-child),.fx-sub,.voltar){animation:rv-up .5s .12s cubic-bezier(.2,.7,.2,1) both}
+  #main.entra .prox{animation:rv-hero .6s .18s cubic-bezier(.2,.7,.2,1) both}
+  #main.entra :is(.filtros,.fx-abas,.fin-cards,.ag-barra,.cx-head,.tabs,#ag-root>.panel,#fin-root>.panel,#lib-root>.panel,#cq-root>.panel,#cr-root>.panel,#an-root>section,main>section.panel){animation:rv-up .5s .22s cubic-bezier(.2,.7,.2,1) both}
+  #main.entra :is(.hoje-principal,.hoje-lado)>*{animation:rv-up .5s cubic-bezier(.2,.7,.2,1) both;animation-delay:.3s}
+  #main.entra :is(.hoje-principal,.hoje-lado)>:nth-child(2){animation-delay:.38s}
+  #main.entra :is(.hoje-principal,.hoje-lado)>:nth-child(3){animation-delay:.46s}
+  #main.entra .pac-lista>li{animation:rv-up .45s cubic-bezier(.2,.7,.2,1) both;animation-delay:.28s}
+  #main.entra .pac-lista>li:nth-child(2){animation-delay:.32s}#main.entra .pac-lista>li:nth-child(3){animation-delay:.36s}
+  #main.entra .pac-lista>li:nth-child(4){animation-delay:.4s}#main.entra .pac-lista>li:nth-child(5){animation-delay:.44s}
+  #main.entra .pac-lista>li:nth-child(6){animation-delay:.48s}#main.entra .pac-lista>li:nth-child(n+7){animation-delay:.52s}
+  #main.entra .cx-dupla{animation:rv-up .5s .26s cubic-bezier(.2,.7,.2,1) both}
+  #main.entra .fin-b{transform-box:fill-box;transform-origin:50% 100%;animation:rv-col .6s cubic-bezier(.2,.7,.2,1) both;animation-delay:calc(.25s + var(--i,0)*30ms)}
+  .cx-area.troca>*{animation:rv-up .35s cubic-bezier(.2,.7,.2,1) both}
+  .cx-area.troca>:nth-child(2){animation-delay:.04s}.cx-area.troca>:nth-child(n+3){animation-delay:.08s}
 }
 
 /* ---------- Cores: fundo ---------- */
