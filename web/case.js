@@ -2162,16 +2162,19 @@ function escalasHTML(){
   if(st.status==="erro")return '<div class="panel"><p>Não consegui carregar as respostas. Confira a internet.</p><div class="btns"><button class="btn" data-cx="es-recarregar">Tentar de novo</button></div></div>';
   const ped=esPedidas(),emUso=E=>ped.some(x=>x.id===E.id)||st.rows.some(r=>r.escala===E.id)||(C.esAplicar&&C.esAplicar.id===E.id);
   const todas=Object.values(T.ESCALAS),usadas=todas.filter(emUso),outras=todas.filter(E=>!emUso(E));
-  return '<p class="hint">Questionários padronizados. <b>Pedir no app</b>: aparece um aviso "Questionário" no app dela, que some depois que ela responde. <b>Aplicar agora</b>: você marca as respostas aqui, na sessão. A pontuação sai sozinha. O app não mostra a pontuação para ela.</p>'+
+  return '<p class="hint">Questionários padronizados. <b>Pedir no app</b>: aparece um aviso "Questionário" no app dela, que some depois que ela responde (em <b>Repetir no app</b>, ele volta sozinho no intervalo que você escolher). <b>Aplicar agora</b>: você marca as respostas aqui, na sessão. A pontuação sai sozinha. O app não mostra a pontuação para ela.</p>'+
     usadas.map(E=>{
       const p=ped.find(x=>x.id===E.id),rows=st.rows.filter(r=>r.escala===E.id),ult=rows[rows.length-1];
       const risco=rows.filter(r=>T.alertaEscala(E.id,r.respostas)),riscoUlt=ult&&T.alertaEscala(E.id,ult.respostas);
-      const respondida=p&&ult&&ult.dia>=p.desde;
+      const respondida=p&&ult&&ult.dia>=p.desde,prox=p&&T.escalaProxima(p,ult&&ult.dia),hoje=T.todayKey();
       const aplicando=C.esAplicar&&C.esAplicar.id===E.id;
       return '<div class="panel es"><div class="cx-meta-head"><b class="cx-grow">'+esc(E.titulo)+'</b></div>'+
         (riscoUlt?'<div class="es-alerta" role="alert"><b>Atenção</b> '+esc(E.alerta.texto)+' <span class="muted">(resposta de '+fmtDate(ult.dia)+')</span></div>':
           risco.length?'<p class="hint es-alerta-ant">A pergunta '+E.alerta.item+' já foi respondida acima de zero em '+risco.map(r=>fmtDate(r.dia)).join(", ")+'.</p>':'')+
-        '<p class="hint es-status">'+(p?(respondida?'Pedida em '+fmtDate(p.desde)+'. Respondida em '+fmtDate(ult.dia)+'.':'Pedida no app em '+fmtDate(p.desde)+'. Esperando a resposta dela.'):'Não está pedida no app.')+'</p>'+
+        '<p class="hint es-status">'+(p?(respondida?'Pedida em '+fmtDate(p.desde)+'. Última resposta em '+fmtDate(ult.dia)+'.'+
+            (prox?(T.escalaPendente(p,ult.dia,hoje)?' Já está no app dela de novo, esperando a resposta.':' Volta para o app dela em '+fmtDate(prox)+'.'):''):
+            'Pedida no app em '+fmtDate(p.desde)+'. Esperando a resposta dela.')+(p.cada?' Repete '+esc(T.escalaCadaTxt(p.cada))+'.':''):'Não está pedida no app.')+'</p>'+
+        (p?'<label class="es-cada cx-noprint">Repetir no app <select data-cxes-cada="'+E.id+'">'+T.ESCALA_CADA.map(([n,l])=>'<option value="'+n+'"'+((p.cada||0)===n?" selected":"")+'>'+esc(l)+'</option>').join("")+'</select></label>':'')+
         '<div class="btns cx-noprint">'+(p?(respondida?'<button class="btn cx-small" data-cx="es-pedir" data-arg="'+E.id+'">Pedir de novo</button>':'')+'<button class="btn ghost cx-small" data-cx="es-tirar" data-arg="'+E.id+'">Tirar do app</button>'
             :'<button class="btn cx-small" data-cx="es-pedir" data-arg="'+E.id+'">Pedir no app</button>')+
           (aplicando?'':'<button class="btn ghost cx-small" data-cx="es-aplicar" data-arg="'+E.id+'">Aplicar agora</button>')+'</div>'+
@@ -2409,6 +2412,11 @@ document.addEventListener("change",e=>{
     return;
   }
   if(t.dataset.cximp!=null){C.imp.sel[t.dataset.cximp]=t.checked;return;}
+  if(t.dataset.cxesCada!=null){
+    const id=t.dataset.cxesCada,n=Number(t.value),nova=esPedidas().map(x=>{if(x.id!==id)return x;const {cada:_c,...r}=x;return n?{...r,cada:n}:r;});
+    C.ctx.setEscalas(nova).then(ok=>{if(ok){T.toast(n?"Combinado: repete "+T.escalaCadaTxt(n)+", contando da última resposta.":"Agora só uma vez.");render();}else render();});
+    return;
+  }
   if(t.dataset.cxprint!=null&&C.printPick){
     const k=t.dataset.cxprint;C.printPick=C.printPick.filter(x=>x!==k);if(t.checked)C.printPick.push(k);
     const go=document.querySelector('#case-root [data-cx="print-go"]');if(go)go.disabled=!C.printPick.length;return;
@@ -2469,7 +2477,8 @@ document.addEventListener("click",async e=>{
   if(act==="mc-novo"){d.modelo.itens.push({id:uid("mc"),data:T.todayKey(),titulo:"",situacao:"",pensamento:"",emocao:"",comportamento:""});schedule();render();focusLast('[data-cp^="modelo.itens."][data-cp$=".titulo"]');return;}
   if(act==="es-recarregar"){delete C.esc[C.pid];render();return;}
   if(act==="es-pedir"||act==="es-tirar"){
-    const lista=esPedidas().filter(x=>x.id!==arg),nova=act==="es-pedir"?[...lista,{id:arg,desde:T.todayKey()}]:lista;
+    // pedir de novo mantém a repetição escolhida
+    const ant=esPedidas().find(x=>x.id===arg),lista=esPedidas().filter(x=>x.id!==arg),nova=act==="es-pedir"?[...lista,{id:arg,desde:T.todayKey(),...(ant&&ant.cada?{cada:ant.cada}:{})}]:lista;
     const ok=await C.ctx.setEscalas(nova);
     if(ok){T.toast(act==="es-tirar"?"Tirado do app dela.":"Pedido. Aparece no app dela como \"Questionário\" na próxima vez que ela abrir.");updateNav();render();}
     return;

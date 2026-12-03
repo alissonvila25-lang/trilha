@@ -511,3 +511,5 @@ body.cx-arrastando-on,body.cx-arrastando-on *{cursor:grabbing!important;user-sel
 .ex-abre p{margin:4px 0}
 .ex-reg{padding:8px 0;border-bottom:1px solid var(--line)}
 .ex-reg p{margin:2px 0;white-space:pre-wrap}
+#case-root .es-cada{display:flex;flex-direction:row;align-items:center;justify-content:flex-start;gap:8px;width:auto;text-align:left;font-size:14px;font-weight:600;margin:2px 0 6px}
+#case-root .es-cada select{width:auto;flex:none}

@@ -20,7 +20,8 @@ const privGet=k=>(lsGet(K_HUMOR_PRIV,{})||{})[k]||"";
 function privSet(k,t){const o=lsGet(K_HUMOR_PRIV,{})||{};if(t)o[k]=t;else delete o[k];lsSet(K_HUMOR_PRIV,o);}
 /* Questionário: o que a psicóloga pediu e ela ainda não respondeu (resposta do dia do pedido em diante vale) */
 function escPendentes(){
-  return (S.config.escalas||[]).filter(e=>{const ult=S.pendingEsc[e.id]?T.todayKey():S.escalas[e.id];return !ult||ult<e.desde;});
+  // também as que repetem: voltam quando passa o intervalo desde a última resposta
+  return (S.config.escalas||[]).filter(e=>{const ult=S.pendingEsc[e.id]?T.todayKey():S.escalas[e.id];return T.escalaPendente(e,ult);});
 }
 const escRascunho=id=>{const o=lsGet(K_ESC_RASCUNHO,{})||{},r=o[id];const n=T.ESCALAS[id].itens.length;return Array.isArray(r)&&r.length===n?r:Array(n).fill(null);};
 function escSalvaRascunho(id,r){const o=lsGet(K_ESC_RASCUNHO,{})||{};if(r)o[id]=r;else delete o[id];lsSet(K_ESC_RASCUNHO,o);}

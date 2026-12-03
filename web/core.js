@@ -360,7 +360,22 @@ const alertaEscala=(id,r)=>{const E=ESCALAS[id];return !!(E&&E.alerta&&Array.isA
 const temEscala=id=>Object.prototype.hasOwnProperty.call(ESCALAS,id);
 function normEscalas(x){
   const vistos=new Set();
-  return (Array.isArray(x)?x:[]).filter(e=>e&&temEscala(e.id)&&/^\d{4}-\d{2}-\d{2}$/.test(e.desde||"")&&!vistos.has(e.id)&&vistos.add(e.id)).map(e=>({id:e.id,desde:e.desde}));
+  return (Array.isArray(x)?x:[]).filter(e=>e&&temEscala(e.id)&&/^\d{4}-\d{2}-\d{2}$/.test(e.desde||"")&&!vistos.has(e.id)&&vistos.add(e.id)).map(e=>({id:e.id,desde:e.desde,...(ESCALA_CADA.some(c=>c[0]&&c[0]===Number(e.cada))?{cada:Number(e.cada)}:{})}));
+}
+/* Repetir sozinha: "cada" = dias depois da última resposta (no app ou na sessão) em que ela volta a aparecer no app. */
+const ESCALA_CADA=[[0,"Só uma vez"],[7,"Toda semana"],[14,"A cada 2 semanas"],[21,"A cada 3 semanas"],[28,"A cada 4 semanas"]];
+const escalaCadaTxt=n=>((ESCALA_CADA.find(c=>c[0]===n)||[0,""])[1]).toLowerCase();
+/* Dia (aaaa-mm-dd) em que a escala pedida aparece (de novo) no app; null = já respondida e sem repetição. */
+function escalaProxima(e,ult){
+  if(!e)return null;
+  if(!ult||ult<e.desde)return e.desde;
+  return e.cada?shiftKey(ult,e.cada):null;
+}
+/* Está no app agora? Pedido ainda não respondido: sim (como sempre foi); respondido e com repetição: quando chega o dia. */
+function escalaPendente(e,ult,hoje){
+  if(!e)return false;
+  if(!ult||ult<e.desde)return true;
+  return !!e.cada&&shiftKey(ult,e.cada)<=(hoje||todayKey());
 }
 // respostas completas (uma por item, de 0 a 3)? devolve as respostas limpas ou null
 function respostasValidas(id,r){
@@ -584,7 +599,7 @@ const pv=s=>document.documentElement.classList.contains("privado")?"******":s;
 window.Trilha={temTrilha,pv,CELEB_LABEL,EMPTY_CONFIG,TEMAS,aplicarTema,temaValido,DEFAULT_CONFIG,REALIDADE_SCALE,todayKey,shiftKey,keyDate,dayLabel,normConfig,byPoints,bySuds,dayPoints,rawPoints,totalPoints,
   nearWindow,sortedRewards,rewardStatus,rewardCycle,nextUp,nearest,pickStyle,esc,sudsChip,sudsClass,realidadeShort,realidadeHistory,
   weekStart,periodRange,periodStats,comparePeriods,HUMOR,EMOCOES,normHumor,humorLabel,humorClass,humorFace,normNome,casaNome,
-  ESCALAS,temEscala,normEscalas,respostasValidas,pontuarEscala,alertaEscala,EXERCICIOS,temExercicio,normExercicios,normRegistro,valorCampo,
+  ESCALAS,temEscala,normEscalas,ESCALA_CADA,escalaCadaTxt,escalaProxima,escalaPendente,respostasValidas,pontuarEscala,alertaEscala,EXERCICIOS,temExercicio,normExercicios,normRegistro,valorCampo,
   MASCOTE_CORES,MASCOTE_FASES,MASCOTE_FRASES,mascoteDias,mascoteEstado,mascoteCor,mascoteSVG,
   scoreHTML,nudgeHTML,rewardsHTML,weekHTML,toast,celebrate};
 })();

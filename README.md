@@ -215,7 +215,9 @@ alternativa/backup; não é o endereço usado no dia a dia.
   No PHQ-9, pergunta 9 acima de zero: aviso em destaque no painel e, no app, onde pedir ajuda (CVV 188). Para incluir uma escala:
   `ESCALAS` em core.js e o número de itens/resposta máxima em `patient_responder_escala` (schema.sql).
   *Pedir no app* faz aparecer a aba *Questionário* no app dela (uma frase por vez; some depois que ela responde; ela não vê a
-  pontuação). *Aplicar agora* marca as respostas na sessão. Pontuação ×2 com os pontos de corte de 2004, um gráfico por
+  pontuação). *Repetir no app* (só uma vez, toda semana, a cada 2, 3 ou 4 semanas; `config.escalas[].cada` em dias) faz o
+  questionário voltar sozinho ao app quando passa o intervalo desde a última resposta, no app ou na sessão (`escalaPendente`
+  e `escalaProxima` em core.js; o painel mostra quando volta). Sem mudança no banco. *Aplicar agora* marca as respostas na sessão. Pontuação ×2 com os pontos de corte de 2004, um gráfico por
   subescala com as faixas ao fundo e a tabela com as respostas. Tabela `escala_respostas`, função `patient_responder_escala`.
 - **Diário do humor, texto só da paciente**: no app, se ela desmarcar *Minha psicóloga pode ler o que escrevi*, o texto fica só no
   celular dela; no banco ficam a carinha, as emoções e a marca `p` (o painel mostra que ela escreveu algo só para ela).
