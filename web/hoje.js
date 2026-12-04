@@ -112,7 +112,7 @@ function proxHTML(){
   return '<section class="prox" aria-label="Próxima sessão"><span class="prox-luz" aria-hidden="true"></span>'+
     '<div class="prox-topo"><span class="prox-quando">'+quando+'</span><span class="prox-hora num">'+esc(hhmm(s.hora))+'</span></div>'+
     '<div class="prox-quem">'+avatar(p,52)+'<div><h2 data-pv>'+esc(p.name)+'</h2>'+(sub?'<p>'+esc(sub)+'</p>':'')+'</div></div>'+
-    (x?(x.proxima?'<blockquote class="prox-pauta"><span>Você deixou para esta sessão'+(x.notaData?' (nota de '+esc(T.keyDate(x.notaData).toLocaleDateString("pt-BR",{day:"2-digit",month:"2-digit"}))+')':'')+'</span><span data-pv>'+esc(x.proxima)+'</span></blockquote>':''):'<p class="muted prox-carregando">Buscando a última nota…</p>')+
+    (x?(x.proxima?'<blockquote class="prox-pauta"><span>Você deixou para esta sessão'+(x.notaData?' (nota de '+esc(T.keyDate(x.notaData).toLocaleDateString("pt-BR",{day:"2-digit",month:"2-digit"}))+')':'')+'</span><span data-pv>'+esc(x.proxima)+'</span></blockquote>':''):'<p class="muted prox-carregando" data-carregando>Buscando a última nota…</p>')+
     humor+
     '<div class="prox-acoes"><button class="btn" data-act="abrir" data-arg="'+esc(p.id)+'">Abrir a ficha</button>'+
     '<button class="btn ghost" data-act="nota" data-arg="'+esc(p.id)+'">'+icon("nota")+' Começar a nota</button></div></section>';
@@ -139,6 +139,7 @@ function pendHTML(){
 }
 function anivHTML(){
   const an=window.TrilhaAniversarios,ps=an&&an.proximos?an.proximos(7):[];
+  if(an&&an.carregado&&!an.carregado())return '<span data-carregando hidden></span>'; // ainda chegando: a tela espera
   if(!ps.length)return "";
   return '<section class="bloco" aria-label="Aniversários"><div class="bloco-cab"><h3>Aniversários</h3><button class="link" data-act="aniv">Calendário '+icon("seta",15)+'</button></div><ul class="lista-simples">'+ps.map(x=>{
     const anos=x.d.getFullYear()-x.ano,quando=x.dias===0?"Hoje":x.dias===1?"Amanhã":"Em "+x.dias+" dias";
@@ -151,15 +152,16 @@ function semanaHTML(){
       return '<button class="sem-dia'+(i===0?" hoje":"")+'" data-act="agenda" aria-label="'+esc(dt.toLocaleDateString("pt-BR",{weekday:"long",day:"numeric"}))+': '+n+(n===1?" sessão":" sessões")+'"><span>'+esc(dt.toLocaleDateString("pt-BR",{weekday:"short"}).replace(".",""))+'</span><b class="num">'+dt.getDate()+'</b><i class="sem-n">'+Array.from({length:Math.min(n,6)},()=>'<em></em>').join("")+'</i></button>';}).join("")+'</div></section>';
 }
 function conteudo(){
-  if(!H.dados)return cabHTML()+'<p class="muted">Montando o seu dia…</p>';
+  if(!H.dados)return cabHTML()+'<p class="muted" data-carregando>Montando o seu dia…</p>';
   return cabHTML()+'<div class="hoje-grade"><div class="hoje-principal">'+proxHTML()+
     '<section class="bloco" aria-label="Linha do dia"><div class="bloco-cab"><h3>Linha do dia</h3><button class="link" data-act="agenda">Ver a agenda '+icon("seta",15)+'</button></div>'+linhaHTML()+'</section></div>'+
     '<aside class="hoje-lado">'+pendHTML()+anivHTML()+semanaHTML()+'</aside></div>';
 }
-function pintar(){const r=document.getElementById("hj-root");if(r)r.innerHTML=conteudo();}
+// só troca o que está na tela se mudou (redesenhar igual recomeçaria a entrada animada)
+function pintar(){const r=document.getElementById("hj-root");if(!r)return;const h=conteudo();if(h!==H.ultimo){H.ultimo=h;r.innerHTML=h;}}
 
 window.TrilhaHoje={
-  html(){return '<div id="hj-root" class="tela hoje">'+conteudo()+'</div>';},
+  html(){H.ultimo=conteudo();return '<div id="hj-root" class="tela hoje">'+H.ultimo+'</div>';},
   mount(ctx){
     H.sb=ctx.sb;H.pacientes=ctx.pacientes||[];H.horarios=ctx.horarios||{};H.prox=null;
     const an=window.TrilhaAniversarios;

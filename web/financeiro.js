@@ -246,35 +246,25 @@ function anoContas(){
     despesas:Object.entries(desp).map(([nome,v])=>({nome,v})).sort((a,b)=>b.v-a.v)};
 }
 const str0=s=>String(s==null?"":s).trim();
-// valores do eixo: passos redondos (1, 2, 2,5 ou 5 × potência de 10)
-function escala(max){
-  if(!(max>0))return {topo:100,passo:25};
-  const b=Math.pow(10,Math.floor(Math.log10(max/4))),passo=[1,2,2.5,5,10].map(x=>x*b).find(x=>x*4>=max);
-  return {topo:passo*4,passo};
-}
-// barra com o topo arredondado, ancorada na base
-const barra=(x,y,w,h,cls)=>{
-  if(h<=0)return "";
-  const r=Math.min(4,w/2,h);
-  return '<path class="fin-b '+cls+'" d="M'+x+' '+(y+h)+'V'+(y+r)+'Q'+x+' '+y+' '+(x+r)+' '+y+'H'+(x+w-r)+'Q'+(x+w)+' '+y+' '+(x+w)+' '+(y+r)+'V'+(y+h)+'Z"/>';
-};
-const milhar=n=>Number(n).toLocaleString("pt-BR",{maximumFractionDigits:n>=1000?0:2});
+/* O ano até aqui (como no protótipo): por mês, a barra do recebido (com o que falta receber por cima, hachurado) e a das
+   despesas; o mês aberto em destaque, os outros esmaecidos. Sem números no eixo: os valores estão no detalhe ao passar o
+   dedo/mouse e na tabela logo abaixo. Cores da paleta (painel.css). */
 function graficoAno(c){
-  const W=760,H=270,esq=58,dir=8,topo=10,base=236,alt=base-topo,e=escala(Math.max(...c.meses.map(m=>Math.max(m.rec+m.pend,m.desp)))),larg=(W-esq-dir)/12,bw=Math.min(20,larg/2-5);
-  const y=v=>base-v/e.topo*alt;
-  let s='<svg class="fin-graf" viewBox="0 0 '+W+' '+H+'" role="img" aria-label="Recebido, a receber e despesas em cada mês de '+F.anoRel+'. Os valores estão na tabela abaixo.">'+
+  const W=624,H=180,topo=10,larg=W/12,bw=Math.round(larg*.31),gap=Math.round(larg*.06);
+  const max=Math.max(1,...c.meses.map(m=>Math.max(m.rec+m.pend,m.desp))),alt=v=>v/max*(H-topo),aberto=F.anoRel===F.ano?F.mes:-1;
+  let s='<svg class="fin-graf'+(aberto>=0?" tem-sel":"")+'" viewBox="0 0 '+W+' '+(H+26)+'" role="img" aria-label="Recebido, a receber e despesas em cada mês de '+F.anoRel+'. Os valores estão na tabela abaixo.">'+
     '<defs><pattern id="fin-hach" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" class="fin-hach-fundo"/><rect width="2.500" height="6" class="fin-hach-traco"/></pattern></defs>';
-  const aberto=F.anoRel===F.ano?F.mes:-1;
-  for(let i=0;i<=4;i++){const v=e.passo*i,yy=y(v);s+='<line class="fin-g-grade" x1="'+esq+'" x2="'+(W-dir)+'" y1="'+yy+'" y2="'+yy+'"/><text class="fin-g-val" x="'+(esq-8)+'" y="'+(yy+4)+'" text-anchor="end">'+milhar(v)+'</text>';}
+  [0.5,1].forEach(f=>{const y=H-(H-topo)*f;s+='<line class="fin-g-grade" x1="0" x2="'+W+'" y1="'+y+'" y2="'+y+'"/>';});
   c.meses.forEach((m,i)=>{
-    const cx=esq+larg*i+larg/2,x1=cx-bw-1,x2=cx+1,hR=m.rec/e.topo*alt,hP=m.pend/e.topo*alt,hD=m.desp/e.topo*alt;
-    s+='<g class="fin-g-m'+(i===aberto?" sel":"")+'" style="--i:'+i+'">';
-    s+=hP>0&&hR>0?'<rect class="fin-b rec" x="'+x1+'" y="'+(base-hR)+'" width="'+bw+'" height="'+hR+'"/>'+barra(x1,base-hR-hP-2,bw,hP,"pend"):barra(x1,base-hR,bw,hR,"rec")+barra(x1,base-hP,bw,hP,"pend");
-    s+=barra(x2,base-hD,bw,hD,"desp");
-    s+='<text class="fin-g-mes" x="'+cx+'" y="'+(base+18)+'" text-anchor="middle">'+MESES[i]+'</text></g>';
-    s+='<rect class="fin-g-alvo" x="'+(esq+larg*i)+'" y="'+topo+'" width="'+larg+'" height="'+(H-topo)+'" fill="transparent" data-fin-mes="'+i+'"/>';
+    const x=i*larg+(larg-2*bw-gap)/2,hR=alt(m.rec),hP=alt(m.pend),hD=alt(m.desp);
+    s+='<g class="fin-g-m'+(i===aberto?" sel":"")+'" style="--i:'+i+'">'+
+      (hR>0?'<rect class="fin-b rec" x="'+x+'" y="'+(H-hR)+'" width="'+bw+'" height="'+hR+'" rx="3"/>':'')+
+      (hP>0?'<rect class="fin-b pend" x="'+x+'" y="'+(H-hR-hP)+'" width="'+bw+'" height="'+hP+'" rx="3"/>':'')+
+      (hD>0?'<rect class="fin-b desp" x="'+(x+bw+gap)+'" y="'+(H-hD)+'" width="'+bw+'" height="'+hD+'" rx="3"/>':'')+
+      '<text class="fin-g-mes" x="'+(x+bw+gap/2)+'" y="'+(H+18)+'" text-anchor="middle">'+MESES[i]+'</text>'+
+      '<rect class="fin-g-alvo" x="'+(i*larg)+'" y="0" width="'+larg+'" height="'+(H+26)+'" fill="transparent" data-fin-mes="'+i+'"/></g>';
   });
-  return (s+'<line class="fin-g-base" x1="'+esq+'" x2="'+(W-dir)+'" y1="'+base+'" y2="'+base+'"/></svg>').replace('class="fin-graf"','class="fin-graf'+(aberto>=0?' tem-sel':'')+'"');
+  return s+'</svg>';
 }
 // o que falta receber (de qualquer mês), por paciente, com as iniciais; tocar abre a ficha dela
 function aReceberHTML(){
@@ -292,14 +282,14 @@ function anoHTML(){
   const nav='<div class="fin-topo fin-noprint"><div class="fin-nav"><button class="btn ghost cx-small" data-fin="ano" data-arg="-1" aria-label="Ano anterior">‹</button><b aria-live="polite">'+F.anoRel+'</b><button class="btn ghost cx-small" data-fin="ano" data-arg="1" aria-label="Próximo ano">›</button></div>'+
     (F.anoDados&&F.anoDados.length?'<div class="btns"><button class="btn cx-small" data-fin="ano-print">Imprimir / salvar PDF</button><button class="btn ghost cx-small" data-fin="csv">Baixar os lançamentos (planilha)</button></div>':'')+'</div>';
   if(F.anoErro)return nav+'<p class="hint">Não consegui carregar. Confira a internet.</p>';
-  if(!F.anoDados)return nav+'<p class="hint">Carregando…</p>';
+  if(!F.anoDados)return nav+'<p class="hint" data-carregando>Carregando…</p>';
   if(!F.anoDados.length)return nav+'<p class="hint">Nada lançado em '+F.anoRel+'.</p>';
   const c=anoContas(),card=(l,v,cl)=>'<div class="fin-card'+(cl?" "+cl:"")+'"><span>'+l+'</span><b data-pv>'+brl(v)+'</b></div>';
   const lin=(a,b,cl)=>'<tr'+(cl?' class="'+cl+'"':'')+'>'+a+b+'</tr>',v=n=>'<td class="fin-n" data-pv>'+(n?brl(n):'—')+'</td>';
   return nav+'<div id="fin-relatorio"><header class="fin-rel-cab"><h2>Análise financeira de '+F.anoRel+'</h2><span class="muted">Gerada em '+new Date().toLocaleDateString("pt-BR")+'. Cada valor conta no mês a que se refere.</span></header>'+
     '<div class="fin-duas"><section class="bloco"><div class="bloco-cab"><h3>O ano até aqui</h3><span class="muted fin-saldo-ano">saldo de <b data-pv>'+brl(c.saldo)+'</b></span></div>'+
       '<div class="fin-graf-box">'+graficoAno(c)+'<div id="fin-tip" class="fin-tip" hidden></div></div>'+
-      '<div class="fin-legenda"><span><i class="rec"></i>Recebido</span><span><i class="hach"></i>A receber</span><span><i class="desp"></i>Despesas</span></div></section>'+
+      '<div class="fin-legenda"><span><i class="rec"></i>Recebido</span>'+(c.t.pend?'<span><i class="hach"></i>A receber</span>':'')+'<span><i class="desp"></i>Despesas</span></div></section>'+
       aReceberHTML()+'</div>'+
     '<div class="fin-cards">'+card("Recebido",c.t.rec)+card("Despesas",c.t.desp)+card("Saldo",c.saldo,c.saldo<0?"neg":"")+card("A receber",c.t.pend)+'</div>'+
     (c.melhor?'<p class="fin-rel-frase">Melhor mês: <b>'+new Date(F.anoRel,c.melhor.i,1).toLocaleDateString("pt-BR",{month:"long"})+'</b>, com <b data-pv>'+brl(c.melhor.rec)+'</b> recebidos. Média de <b data-pv>'+brl(c.media)+'</b> por mês com recebimento ('+c.nMeses+(c.nMeses===1?" mês":" meses")+').</p>':'')+
@@ -345,12 +335,12 @@ const dataPadrao=()=>{const h=T.todayKey();return h>=ini()&&h<=fim()?h:ini();};
 function conteudo(){
   if(F.semTabela)return '<section class="panel"><h3>Financeiro</h3><p class="hint">Falta preparar o banco de dados: rode o arquivo supabase/schema.sql no SQL Editor do Supabase e abra esta tela de novo.</p></section>';
   if(F.erro)return '<section class="panel"><h3>Financeiro</h3><p class="hint">Não consegui carregar. Confira a internet.</p></section>';
-  if(!F.dados)return '<section class="panel"><h3>Financeiro</h3><p class="hint">Carregando…</p></section>';
+  if(!F.dados)return '<section class="panel"><h3>Financeiro</h3><p class="hint" data-carregando>Carregando…</p></section>';
   const r=resumo(),card=(l,v,c,sub)=>'<div class="fin-card'+(c?" "+c:"")+'"><span>'+l+'</span><b data-pv>'+brl(v)+'</b>'+(sub?'<small>'+sub+'</small>':'')+'</div>';
   const a0=ini(),b0=fim(),noMes=x=>x.data>=a0&&x.data<=b0,nRec=F.dados.filter(x=>receita(x)&&x.pago_em&&noMes(x)).length,nDesp=F.dados.filter(x=>!receita(x)&&noMes(x)).length;
   const qtd=(n,um,v)=>n?n+" "+(n===1?um:v):"nenhum lançamento";
   const vari=F.recAnt>0?Math.round((r.recebido-F.recAnt)*100/F.recAnt):null;
-  const subRec=vari!=null?'<span class="'+(vari>=0?"sobe":"desce")+'">'+(vari>=0?"+":"")+vari+'% sobre o mês anterior</span> · '+qtd(nRec,"recebimento","recebimentos"):qtd(nRec,"recebimento","recebimentos");
+  const subRec=vari!=null?'<span class="'+(vari>=0?"sobe":"desce")+'">'+(vari>=0?"+":"")+vari+'% sobre o mês anterior</span>':qtd(nRec,"recebimento","recebimentos");
   return '<header class="cab cab-linha fin-cab-tela"><div><p class="sobre">'+(F.secretaria?"Financeiro da psicóloga":"Só você vê")+'</p><h1 class="titulo">Financeiro</h1></div>'+
       (F.secretaria?'':'<button class="btn ghost fin-imp-btn" data-fin="aba" data-arg="importar">Importar planilha</button>')+
       '<div class="fin-nav"><button class="icon-btn fin-seta" data-fin="mes" data-arg="-1" aria-label="Mês anterior">‹</button>'+

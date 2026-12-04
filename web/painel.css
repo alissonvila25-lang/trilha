@@ -281,7 +281,7 @@ html.painel .fin-card small{font-size:13px;color:var(--muted)}
 @media (max-width:560px){.prox-humor{grid-template-columns:minmax(0,1fr)}.humor-linha{margin-left:0}}
 .lista-simples .ls-linha{display:flex;align-items:center;gap:12px;padding:11px 0}
 .fin-imp-btn{margin-left:auto}
-.sobe{color:var(--low);font-weight:500}.desce{color:var(--high);font-weight:500}
+.sobe,.fin-card .sobe{color:var(--low);font-weight:500}.desce,.fin-card .desce{color:var(--high);font-weight:500}
 .fin-duas{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:18px;align-items:start}
 @media (max-width:1000px){.fin-duas{grid-template-columns:minmax(0,1fr)}}
 .fin-saldo-ano{font-size:13px}
@@ -291,6 +291,10 @@ html.painel .fin-card small{font-size:13px;color:var(--muted)}
 .fin-hach-fundo{fill:var(--surface)}.fin-hach-traco{fill:var(--accent)}
 .fin-graf.tem-sel .fin-g-m:not(.sel) .fin-b{opacity:.5}
 .fin-g-m.sel .fin-g-mes{fill:var(--ink);font-weight:700}
+html.painel .fin-g-mes{font-family:var(--mono);font-size:12px;fill:var(--muted)}
+html.painel .fin-g-grade{stroke:var(--line)}
+/* o cabeçalho "Análise financeira de…" é da folha impressa; na tela, o bloco "O ano até aqui" já diz */
+@media screen{html.painel .fin-rel-cab{display:none}}
 html.painel .fin-legenda i.rec{background:var(--accent)}
 html.painel .fin-legenda i.desp{background:color-mix(in srgb,var(--clay) 70%,var(--surface))}
 html.painel .fin-legenda i.hach{border-color:var(--accent);background:repeating-linear-gradient(45deg,var(--accent) 0 2px,var(--surface) 2px 5px)}
@@ -301,20 +305,10 @@ html.painel .fin-legenda i.hach{border-color:var(--accent);background:repeating-
 @keyframes rv-up{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
 @keyframes rv-hero{from{opacity:0;transform:scale(.97)}to{opacity:1;transform:none}}
 @keyframes rv-col{from{transform:scaleY(0)}to{transform:none}}
+/* enquanto a tela nova termina de carregar (no máximo 1,5 s), ela fica invisível; depois entra uma vez só (admin.js, entrada) */
+#main.prepara{opacity:0}
+.fin-b{transform-box:fill-box;transform-origin:50% 100%}
 @media (prefers-reduced-motion:no-preference){
-  #main.entra :is(.titulo,.fx-nome){animation:rv-mask .7s cubic-bezier(.2,.7,.2,1) both}
-  #main.entra :is(.cab .sobre,.cab .lead,.cab-linha>:not(div:first-child),.fx-sub,.voltar){animation:rv-up .5s .12s cubic-bezier(.2,.7,.2,1) both}
-  #main.entra .prox{animation:rv-hero .6s .18s cubic-bezier(.2,.7,.2,1) both}
-  #main.entra :is(.filtros,.fx-abas,.fin-cards,.ag-barra,.cx-head,.tabs,#ag-root>.panel,#fin-root>.panel,#lib-root>.panel,#cq-root>.panel,#cr-root>.panel,#an-root>section,main>section.panel){animation:rv-up .5s .22s cubic-bezier(.2,.7,.2,1) both}
-  #main.entra :is(.hoje-principal,.hoje-lado)>*{animation:rv-up .5s cubic-bezier(.2,.7,.2,1) both;animation-delay:.3s}
-  #main.entra :is(.hoje-principal,.hoje-lado)>:nth-child(2){animation-delay:.38s}
-  #main.entra :is(.hoje-principal,.hoje-lado)>:nth-child(3){animation-delay:.46s}
-  #main.entra .pac-lista>li{animation:rv-up .45s cubic-bezier(.2,.7,.2,1) both;animation-delay:.28s}
-  #main.entra .pac-lista>li:nth-child(2){animation-delay:.32s}#main.entra .pac-lista>li:nth-child(3){animation-delay:.36s}
-  #main.entra .pac-lista>li:nth-child(4){animation-delay:.4s}#main.entra .pac-lista>li:nth-child(5){animation-delay:.44s}
-  #main.entra .pac-lista>li:nth-child(6){animation-delay:.48s}#main.entra .pac-lista>li:nth-child(n+7){animation-delay:.52s}
-  #main.entra .cx-dupla{animation:rv-up .5s .26s cubic-bezier(.2,.7,.2,1) both}
-  #main.entra .fin-b{transform-box:fill-box;transform-origin:50% 100%;animation:rv-col .6s cubic-bezier(.2,.7,.2,1) both;animation-delay:calc(.25s + var(--i,0)*30ms)}
   .cx-area.troca>*{animation:rv-up .35s cubic-bezier(.2,.7,.2,1) both}
   .cx-area.troca>:nth-child(2){animation-delay:.04s}.cx-area.troca>:nth-child(n+3){animation-delay:.08s}
 }

@@ -78,7 +78,7 @@ function render(){
       '<div class="btns"><label class="btn'+(L.busy?" disabled":"")+'" style="cursor:pointer">+ Enviar arquivos<input type="file" id="lib-file" accept="application/pdf,image/png,image/jpeg,image/webp,image/gif" multiple hidden'+(L.busy?" disabled":"")+'></label>'+
         (L.busy?'<span class="muted" id="lib-busy">'+esc(L.busy)+'</span>':'')+'</div></div>'+
     (L.error?'<div class="panel"><p>Não consegui abrir a biblioteca. Confira a internet.</p><div class="btns"><button class="btn" data-lib="retry">Tentar de novo</button></div></div>'
-    :L.docs==null?'<div class="panel"><p class="muted">Carregando…</p></div>'
+    :L.docs==null?'<div class="panel"><p class="muted" data-carregando>Carregando…</p></div>'
     :!L.docs.length&&!L.pastasVazias.length?'<div class="panel"><p class="hint">Nada aqui ainda. Envie o primeiro material.</p>'+(L.hasPasta?'<div class="btns"><button class="btn ghost cx-small" data-lib="pasta-nova">+ Nova pasta</button></div>'+(L.novaPasta?pastasHTML():''):'')+'</div>'
     :pastasHTML()+(L.docs.length>6?'<input type="search" id="lib-q" placeholder="Procurar pelo nome" value="'+esc(L.q)+'" aria-label="Procurar na biblioteca" style="margin-bottom:12px">':'')+
      '<div class="lib-grid">'+docs.map(d=>{

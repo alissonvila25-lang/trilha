@@ -83,7 +83,7 @@ function mesHTML(m){
 }
 function conteudo(){
   if(A.erro&&!A.lista)return '<section class="panel"><p class="hint">Não consegui carregar os aniversários. Confira a internet.</p></section>';
-  if(!A.lista)return '<section class="panel"><p class="hint">Carregando…</p></section>';
+  if(!A.lista)return '<section class="panel"><p class="hint" data-carregando>Carregando…</p></section>';
   const pode="Notification" in window,perm=pode?Notification.permission:"";
   return '<section class="panel"><p class="hint">Das pacientes ativas, pela data de nascimento da Anamnese. É só um lembrete para você: nenhuma mensagem é enviada. No dia, o bolo do menu ganha um número.</p>'+
     (pode&&perm==="default"?'<div class="btns"><button class="btn ghost cx-small" data-an-notif>Avisar também com notificação do computador</button></div>'

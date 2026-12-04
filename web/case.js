@@ -2131,8 +2131,8 @@ async function libCarregar(){
   if(C.sec==="exercicios")render();
 }
 function matHTML(){
-  if(!C.lib){setTimeout(libCarregar,0);return '<p class="hint">Carregando a Biblioteca…</p>';}
-  if(C.lib.status==="carregando")return '<p class="hint">Carregando a Biblioteca…</p>';
+  if(!C.lib){setTimeout(libCarregar,0);return '<p class="hint" data-carregando>Carregando a Biblioteca…</p>';}
+  if(C.lib.status==="carregando")return '<p class="hint" data-carregando>Carregando a Biblioteca…</p>';
   if(C.lib.status==="erro")return '<p class="hint">Não consegui abrir a sua Biblioteca. <button class="linkish" data-cx="mat-recarregar">Tentar de novo</button></p>';
   const lib=matLiberados(),docs=C.lib.rows,soltos=lib.filter(m=>!docs.some(d=>d.id===m.id));
   if(!docs.length&&!soltos.length)return '<p class="hint">A sua Biblioteca ainda está vazia. Os PDFs e imagens que você colocar lá (no menu, em Biblioteca) aparecem aqui para liberar no app dela.</p>';
@@ -2150,7 +2150,7 @@ async function exCarregar(pid){
 }
 function exerciciosHTML(){
   const pid=C.pid,st=C.exRegs[pid];
-  if(!st){setTimeout(()=>exCarregar(pid),0);return '<p class="hint">Carregando…</p>';}
+  if(!st){setTimeout(()=>exCarregar(pid),0);return '<p class="hint" data-carregando>Carregando…</p>';}
   if(st.status==="semTabela")return '<div class="panel"><p class="hint">Falta preparar o banco de dados: rode o arquivo supabase/schema.sql no SQL Editor do Supabase e abra esta parte de novo.</p></div>';
   const lib=exLiberados();
   return '<p class="hint">Exercícios e leituras para o app dela. <b>Liberar no app</b> faz aparecer a aba "Materiais" no app desta paciente; o que ela registrar aparece aqui, com data e hora. Tirar do app não apaga os registros.</p>'+
@@ -2204,8 +2204,8 @@ function esGrafico(E,rows){
 }
 function escalasHTML(){
   const pid=C.pid,st=C.esc[pid];
-  if(!st){setTimeout(()=>esCarregar(pid),0);return '<p class="hint">Carregando as respostas…</p>';}
-  if(st.status==="carregando")return '<p class="hint">Carregando as respostas…</p>';
+  if(!st){setTimeout(()=>esCarregar(pid),0);return '<p class="hint" data-carregando>Carregando as respostas…</p>';}
+  if(st.status==="carregando")return '<p class="hint" data-carregando>Carregando as respostas…</p>';
   if(st.status==="semTabela")return '<div class="panel"><p class="hint">Falta preparar o banco de dados: rode o arquivo supabase/schema.sql no SQL Editor do Supabase e abra esta parte de novo.</p></div>';
   if(st.status==="erro")return '<div class="panel"><p>Não consegui carregar as respostas. Confira a internet.</p><div class="btns"><button class="btn" data-cx="es-recarregar">Tentar de novo</button></div></div>';
   const ped=esPedidas(),emUso=E=>ped.some(x=>x.id===E.id)||st.rows.some(r=>r.escala===E.id)||(C.esAplicar&&C.esAplicar.id===E.id);
@@ -2260,7 +2260,7 @@ function render(){
   const st=C.load[C.pid];
   if(!D()){
     root.innerHTML=st==="error"?'<div class="panel"><p>Não consegui abrir a formulação desta paciente. Confira a internet.</p><div class="btns"><button class="btn" data-cx="retry">Tentar de novo</button></div></div>'
-      :'<div class="panel"><p class="muted">Carregando a formulação…</p></div>';
+      :'<div class="panel"><p class="muted" data-carregando>Carregando a formulação…</p></div>';
     return;
   }
   // redesenhar sem perder o lugar: guarda foco, cursor e rolagem

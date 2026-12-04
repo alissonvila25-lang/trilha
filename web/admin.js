@@ -57,8 +57,10 @@ async function refresh(){
 }
 // horário fixo de cada paciente (da Agenda), para a lista e o cabeçalho da ficha; sem a tabela, fica sem
 async function loadHorarios(){
+  const antes=JSON.stringify(S.horarios);
   try{const {data,error}=await sb.from("agenda_horarios").select("patient_id,frequencia,inicio,hora");
     if(!error){S.horarios={};(data||[]).forEach(h=>{S.horarios[h.patient_id]=h;});}}catch(_){}
+  return JSON.stringify(S.horarios)!==antes; // mudou?
 }
 /* Secretária: a conta dela está cadastrada (pelo e-mail) na equipe de uma psicóloga. Vê só a Agenda e o Financeiro dela;
    as pacientes (nome e celular) vêm de secretaria_contexto(). Quem não é secretária recebe null e segue normal. */
@@ -309,8 +311,8 @@ async function loadResumos(){
   if(S.hasHumor)try{const {data,error}=await sb.from("days").select("patient_id,day,humor").gte("day",T.shiftKey(T.todayKey(),-30));
     if(!error){const hs={};(data||[]).forEach(r=>{const h=T.normHumor(r.humor);if(h)(hs[r.patient_id]=hs[r.patient_id]||[]).push(h.n);});
       Object.entries(hs).forEach(([id,v])=>{(out[id]=out[id]||{}).humor=v.reduce((a,b)=>a+b,0)/v.length;out[id].nHumor=v.length;});}}catch(_){}
-  S.resumos=out;
-  if(S.vista==="lista"&&!S.lib&&!S.creating){const l=document.getElementById("pac-lista");if(l)l.innerHTML=linhasHTML();}
+  const mudou=JSON.stringify(out)!==JSON.stringify(S.resumos)||!S.resumosOk;S.resumos=out;S.resumosOk=true;
+  if(mudou&&S.vista==="lista"&&!S.lib&&!S.creating){const l=document.getElementById("pac-lista");if(l)l.innerHTML=linhasHTML();}
 }
 function horarioTxt(id){
   const h=S.horarios[id];if(!h||!h.inicio)return "";
@@ -324,9 +326,9 @@ function filtradas(){
     .filter(x=>!q||T.normNome(x.name).includes(q));
 }
 function linhasHTML(){
-  const l=filtradas();
-  if(!l.length)return '<li class="vazio-msg">'+(S.busca.trim()?"Ninguém com esse nome.":S.filtro==="arq"?"Nenhuma paciente arquivada.":"Ninguém aqui ainda.")+'</li>';
-  return l.map(x=>{const r=S.resumos[x.id]||{};
+  const l=filtradas(),espera=S.resumosOk?'':'<li hidden data-carregando></li>'; // fase, plano e humor ainda chegando: a entrada espera
+  if(!l.length)return espera+'<li class="vazio-msg">'+(S.busca.trim()?"Ninguém com esse nome.":S.filtro==="arq"?"Nenhuma paciente arquivada.":"Ninguém aqui ainda.")+'</li>';
+  return espera+l.map(x=>{const r=S.resumos[x.id]||{};
     return '<li><button class="pac-linha" data-act="abrir" data-arg="'+T.esc(x.id)+'">'+avatar(x,44)+
     '<span class="pac-nome"><b data-pv>'+T.esc(x.name)+'</b><span>'+T.esc(horarioTxt(x.id)||"Sem horário fixo na Agenda")+'</span></span>'+
     '<span class="pac-meta">'+(arquivada(x)?'<span class="tag">arquivada</span>':'')+(r.fase?'<span class="tag fase" title="Fase atual do plano de tratamento">'+T.esc(r.fase)+'</span>':'')+'</span>'+
@@ -383,13 +385,35 @@ document.addEventListener("input",e=>{
   S.busca=e.target.value;const l=document.getElementById("pac-lista");if(l)l.innerHTML=linhasHTML();
 });
 
-// a entrada animada vale só quando muda de tela (redesenhar a mesma tela, digitando por exemplo, não anima de novo)
+/* Entrada animada (como no protótipo): só quando muda de tela, e uma vez só. As telas que buscam dados se desenham duas vezes
+   ("Carregando…" e depois o conteúdo); por isso a entrada espera a tela ficar pronta (sem [data-carregando] e sem mudar por
+   um instante, no máximo 1,5 s) e então anima o que está ali: o título sobe por trás de uma máscara, os blocos sobem em
+   sequência e as barras do gráfico crescem. Redesenhar a mesma tela (digitando, por exemplo) não anima de novo. */
 function animarTela(){
   const k=S.lib||((S.creating?"novo":S.vista)+":"+(S.vista==="ficha"?S.current+":"+S.tab:""));
   if(k===S.telaAnim)return;S.telaAnim=k;
-  const m=document.getElementById("main");if(!m||matchMedia("(prefers-reduced-motion: reduce)").matches)return;
-  m.classList.remove("entra");void m.offsetWidth;m.classList.add("entra");
-  clearTimeout(S.animT);S.animT=setTimeout(()=>m.classList.remove("entra"),1600);
+  const m=document.getElementById("main");
+  clearTimeout(S.animT);if(S.animObs){S.animObs.disconnect();S.animObs=null;}
+  if(!m||!m.animate||matchMedia("(prefers-reduced-motion: reduce)").matches){if(m)m.classList.remove("prepara");return;}
+  m.classList.add("prepara");const t0=performance.now();
+  const pronto=()=>{
+    if(m.querySelector("[data-carregando]")&&performance.now()-t0<1500){S.animT=setTimeout(pronto,60);return;}
+    if(S.animObs){S.animObs.disconnect();S.animObs=null;}
+    m.classList.remove("prepara");entrada(m);
+  };
+  S.animObs=new MutationObserver(()=>{clearTimeout(S.animT);S.animT=setTimeout(pronto,performance.now()-t0>1500?0:80);});
+  S.animObs.observe(m,{childList:true,subtree:true});
+  S.animT=setTimeout(pronto,80);
+}
+function entrada(m){
+  const E="cubic-bezier(.2,.7,.2,1)",an=(el,kf,o)=>{try{el.animate(kf,Object.assign({duration:500,easing:E,fill:"backwards"},o));}catch(_){}};
+  m.querySelectorAll(".titulo,.fx-nome").forEach(el=>an(el,[{clipPath:"inset(0 0 100% 0)",transform:"translateY(30%)"},{clipPath:"inset(0 0 -20% 0)",transform:"none"}],{duration:700}));
+  // os blocos de cima (não os de dentro de outro bloco), na ordem da tela
+  const sel=".cab .sobre,.cab .lead,.cab-linha>:not(div:first-child),.fx-sub,.voltar,.prox,.filtros,.fx-abas,.fin-cards,.cx-head,.cx-dupla,.ag-barra,.ag-sem-box,.ag-grade,.pac-lista>li,.hoje-principal>*,.hoje-lado>*,.tabs,.panel,.bloco,.fin-duas";
+  const todos=[...m.querySelectorAll(sel)],set=new Set(todos);
+  todos.filter(el=>{for(let p=el.parentElement;p&&p!==m;p=p.parentElement)if(set.has(p))return false;return true;})
+    .slice(0,16).forEach((el,i)=>an(el,[{opacity:0,transform:el.classList.contains("prox")?"scale(.97)":"translateY(14px)"},{opacity:1,transform:"none"}],{delay:110+i*45}));
+  [...m.querySelectorAll(".fin-b")].forEach((el,i)=>an(el,[{transform:"scaleY(0)"},{transform:"none"}],{duration:600,delay:250+(Number((el.parentElement.style.getPropertyValue("--i"))||0))*30}));
 }
 function render(){renderTela();animarTela();}
 function renderTela(){
@@ -723,7 +747,7 @@ document.addEventListener("click",async e=>{
     S.lib=false;if(ds.act==="home"){
       if(window.TrilhaCase.pending())window.TrilhaCase.flush();
       S.creating=false;S.vista="lista";render();marcarEndereco();window.scrollTo(0,0);
-      loadHorarios().then(()=>{if(S.vista==="lista"&&!S.lib&&!S.creating){const l=document.getElementById("pac-lista");if(l)l.innerHTML=linhasHTML();}});return;}
+      loadHorarios().then(mudou=>{if(mudou&&S.vista==="lista"&&!S.lib&&!S.creating){const l=document.getElementById("pac-lista");if(l)l.innerHTML=linhasHTML();}});return;}
   }
   if(ds.act==="abrir"){abrirPaciente(ds.arg,ds.sec);return;}
   if(ds.act==="nota"){window.TrilhaCase.novaNota();await abrirPaciente(ds.arg,"notas");return;}

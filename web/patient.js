@@ -494,8 +494,12 @@ function render(){
   // trocou de aba: o título e o conteúdo entram suaves (como no protótipo)
   if(S.tabAnim!==S.tab){
     const primeira=S.tabAnim==null;S.tabAnim=S.tab;
-    const r=document.getElementById("app");r.classList.remove("troca");void r.offsetWidth;r.classList.add("troca");if(primeira)r.classList.add("abre");
-    clearTimeout(S.tabT);S.tabT=setTimeout(()=>r.classList.remove("troca","abre"),900);
+    if(document.body.animate&&!matchMedia("(prefers-reduced-motion: reduce)").matches){
+      const E="cubic-bezier(.2,.7,.2,1)",sobe=[{opacity:0,transform:"translateY(12px)"},{opacity:1,transform:"none"}];
+      document.getElementById("titulo-aba").animate([{clipPath:"inset(0 0 100% 0)",transform:"translateY(30%)"},{clipPath:"inset(0 0 -20% 0)",transform:"none"}],{duration:600,easing:E});
+      document.getElementById("view").animate(sobe,{duration:400,easing:E,delay:40,fill:"backwards"});
+      if(primeira)["mascote","score"].forEach((id,i)=>{const el=document.getElementById(id);if(el&&!el.hidden)el.animate(sobe,{duration:500,easing:E,delay:80+i*60,fill:"backwards"});});
+    }
   }
 }
 

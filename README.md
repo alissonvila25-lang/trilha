@@ -143,8 +143,12 @@ alternativa/backup; não é o endereço usado no dia a dia.
   linha do humor dia a dia e *Começar a nota* (abre Notas de sessão com uma nota de hoje, já com a pauta da anterior; não
   duplica); no Financeiro, a variação do recebido sobre o mês anterior, *Importar planilha* no alto e a Análise do ano primeiro
   (para a secretária, Receitas), com o gráfico nas cores da paleta, o mês aberto em destaque e *A receber* por paciente ao lado.
-  Transições só em CSS: ao mudar de tela, o título sobe por trás de uma máscara e os blocos sobem em sequência; trocar a parte
-  da ficha ou a aba do app entra suave. Nada se mexe com "reduzir movimento" ligado no aparelho.
+  Gráfico do ano como no protótipo: sem números no eixo (estão no detalhe e na tabela), duas linhas de referência, barras
+  arredondadas. Transições: ao mudar de tela, a entrada espera a tela ficar pronta (sem `[data-carregando]` e sem mudar por um
+  instante, no máximo 1,5 s; `#main.prepara`) e anima uma vez só (admin.js `entrada`, com `element.animate`): o título sobe por
+  trás de uma máscara, os blocos sobem em sequência e as barras crescem. Telas que buscam dados marcam o aviso de carregando
+  com `data-carregando`; a lista e a tela Hoje só se redesenham quando algo mudou. Trocar a parte da ficha ou a aba do app
+  entra suave. Nada se mexe com "reduzir movimento" ligado no aparelho.
 - **Pacientes** (etapa 2a): a lista (busca pelo nome, sem acento; filtro Todas/Semanais/Quinzenais/
   Arquivadas; cada linha com o horário fixo da Agenda). *Nova paciente* fica no topo da lista. A ficha abre com o nome
   grande e o horário, as abas *Ficha* e *Link, app e cadastro* (editar, arquivar, excluir, link) e as partes numa coluna à

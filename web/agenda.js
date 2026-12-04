@@ -285,7 +285,7 @@ async function carregaNota(pid){
 function retomarHTML(s){
   if(A.secretaria)return ""; // as notas são só da psicóloga
   const n=A.notas[s.patient_id];
-  if(!n||n.status==="carregando")return '<p class="hint ag-retomar">Buscando a última nota…</p>';
+  if(!n||n.status==="carregando")return '<p class="hint ag-retomar" data-carregando>Buscando a última nota…</p>';
   if(n.status==="erro")return "";
   const str=x=>String(x==null?"":x).trim();
   // a última nota antes desta sessão (com data); a que tiver "para a próxima" vale mais
@@ -307,7 +307,7 @@ async function carregaEquipe(){
   pintar();
 }
 function equipeHTML(){
-  if(A.equipe===null){carregaEquipe();return '<p class="hint">Carregando…</p>';}
+  if(A.equipe===null){carregaEquipe();return '<p class="hint" data-carregando>Carregando…</p>';}
   if(A.equipeErro==="tabela")return '<p class="hint">Falta preparar o banco de dados: rode o arquivo supabase/schema.sql no SQL Editor do Supabase e abra esta tela de novo.</p>';
   return '<p class="hint">A secretária entra com o e-mail dela e vê <b>só a Agenda e o Financeiro</b>: nomes e celular das pacientes, horários, bloqueios e pagamentos. Ela <b>nunca</b> vê a ficha, as notas, o prontuário, as escalas nem o que a paciente registra no app.</p>'+
     (A.equipe.length?'<ul class="ag-equipe">'+A.equipe.map(x=>'<li><span>'+esc(x.email)+'</span><button class="btn ghost cx-small" data-ag="equipe-tirar" data-arg="'+esc(x.email)+'">Tirar o acesso</button></li>').join("")+'</ul>':'<p class="hint">Nenhuma secretária cadastrada.</p>')+
@@ -498,7 +498,7 @@ function googleHTML(){
 function conteudo(){
   if(A.semTabela)return '<section class="panel"><h3>Agenda</h3><p class="hint">Falta preparar o banco de dados: rode o arquivo supabase/schema.sql no SQL Editor do Supabase e abra esta tela de novo.</p></section>';
   if(A.erro)return '<section class="panel"><h3>Agenda</h3><p class="hint">Não consegui carregar. Confira a internet.</p></section>';
-  if(!A.carregado)return '<section class="panel"><h3>Agenda</h3><p class="hint">Carregando…</p></section>';
+  if(!A.carregado)return '<section class="panel"><h3>Agenda</h3><p class="hint" data-carregando>Carregando…</p></section>';
   const nSem=A.aba==="mes"&&A.vista!=="mes"?(()=>{const ds=diasVisiveis();return sessoesDe(ds[0],ds[ds.length-1]).filter(s=>!s.desmarcada).length;})():null;
   const sobre=nSem==null?(A.secretaria?"Agenda da psicóloga":"Sessões, horários fixos e Google"):nSem+(nSem===1?" sessão":" sessões")+(A.vista==="dia"?" neste dia":" nesta semana");
   return '<header class="cab cab-linha ag-cab-tela"><div><p class="sobre">'+esc(sobre)+'</p><h1 class="titulo">Agenda</h1></div>'+navHTML()+'</header>'+

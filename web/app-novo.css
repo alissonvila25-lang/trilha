@@ -45,12 +45,4 @@ html.app .tab[aria-selected="true"]{background:none;color:var(--accent)}
 html.app .toasts{bottom:calc(84px + env(safe-area-inset-bottom,0px))}
 @media (prefers-reduced-motion:reduce){html.app .tabs{backdrop-filter:none;-webkit-backdrop-filter:none;background:var(--bg)}}
 
-/* transições: ao abrir e ao trocar de aba, o título sobe por trás de uma máscara e o conteúdo entra suave */
-@keyframes rv-mask{from{clip-path:inset(0 0 100% 0);transform:translateY(30%)}to{clip-path:inset(0 0 -20% 0);transform:none}}
-@keyframes rv-up{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
-@media (prefers-reduced-motion:no-preference){
-  html.app .troca #titulo-aba{animation:rv-mask .6s cubic-bezier(.2,.7,.2,1) both}
-  html.app .troca #view>*{animation:rv-up .4s cubic-bezier(.2,.7,.2,1) both}
-  html.app .troca #view>:nth-child(2){animation-delay:.04s}html.app .troca #view>:nth-child(n+3){animation-delay:.08s}
-  html.app .abre :is(#mascote,#score,#nudge){animation:rv-up .5s .1s cubic-bezier(.2,.7,.2,1) both}
-}
+/* transições: ao abrir e ao trocar de aba, o título sobe por trás de uma máscara e o conteúdo entra suave (patient.js) */
