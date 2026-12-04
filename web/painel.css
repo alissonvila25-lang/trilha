@@ -313,6 +313,35 @@ html.painel .fin-legenda i.hach{border-color:var(--accent);background:repeating-
   .cx-area.troca>:nth-child(2){animation-delay:.04s}.cx-area.troca>:nth-child(n+3){animation-delay:.08s}
 }
 
+/* ---------- menu recolhido (computador): só os ícones; os nomes aparecem ao passar o mouse ---------- */
+.marca-linha{display:flex;align-items:center;justify-content:space-between;gap:6px;padding-bottom:18px}
+.marca-linha .marca{padding-bottom:0}
+.rail-recolher{flex:none;width:30px;height:30px;display:inline-flex;align-items:center;justify-content:center;border:0;border-radius:8px;background:none;color:var(--muted);padding:0}
+.rail-recolher:hover{background:var(--surface-2);color:var(--ink)}
+.rail-recolher .ic{width:18px;height:18px}
+@media (min-width:900px){
+  html.painel body.com-rail.menu-recolhido{padding-left:72px}
+  html.painel body.menu-recolhido .rail{width:72px;padding-inline:12px}
+  html.painel body.menu-recolhido .rail .rail-label,html.painel body.menu-recolhido .marca span:not(.marca-sinal){display:none!important}
+  html.painel body.menu-recolhido .marca-linha{flex-direction:column;gap:12px}
+  html.painel body.menu-recolhido .marca{padding:0}
+  html.painel body.menu-recolhido .rail-btn{justify-content:center;padding:0}
+  html.painel body.menu-recolhido .rail-badge{position:absolute;top:2px;right:2px;margin:0}
+  html.painel body.menu-recolhido .rail-sep{margin:10px 4px}
+  html.painel body.menu-recolhido .rail-ia{padding:8px 2px 4px}
+  html.painel body.menu-recolhido .rail-ia .rail-label{display:none}
+  html.painel body.menu-recolhido .rail-pe{flex-direction:column;padding:8px 0 2px}
+  html.painel body.menu-recolhido .rail-pe .rail-sair{margin:0;width:38px;padding:0}
+  html.painel body.menu-recolhido .rail-pe .rail-sair .rail-label{display:none!important}
+  html.painel body.menu-recolhido .rail-pe .rail-sair .ic{display:block}
+}
+@media (max-width:899px){.rail-recolher{display:none}}
+/* ---------- ficha: mudar o horário fixo ali mesmo ---------- */
+.fx-hor-mudar{font-size:14px;margin-left:4px}
+.fx-hor{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px 14px;padding:14px 16px;border:1px solid var(--line);border-radius:14px;background:var(--surface)}
+.fx-hor label{min-width:160px}
+.fx-hor .hint{flex-basis:100%}
+
 /* ---------- Cores: fundo ---------- */
 .seg{display:inline-flex;padding:3px;border-radius:12px;background:var(--surface-2);gap:2px;max-width:100%;overflow-x:auto}
 .seg button{border:0;background:none;padding:7px 14px;border-radius:9px;font-size:14px;font-weight:500;color:var(--muted);white-space:nowrap}

@@ -460,7 +460,7 @@ function extraHTML(){
 function horariosHTML(){
   if(!A.pacientes.length)return '<p class="hint">Nenhuma paciente cadastrada ainda.</p>';
   return sugestoesHTML(sugestoesGoogle())+
-    '<p class="hint">A data da primeira sessão dá o dia da semana e, no quinzenal, de qual semana ela é. Salva sozinho. Mudar aqui não altera o que já foi lançado no Financeiro.</p>'+
+    '<p class="hint">A data da primeira sessão dá o dia da semana e, no quinzenal, de qual semana ela é. Ao preencher, entra como <b>semanal</b>: troque para quinzenal quando for o caso (também dá na ficha dela, em <b>Mudar</b>, ao lado do horário). Salva sozinho. Mudar aqui não altera o que já foi lançado no Financeiro.</p>'+
     '<ul class="ag-horarios">'+A.pacientes.map(p=>{
       const h=A.horarios[p.id]||{},semana=h.inicio?SEMANA[T.keyDate(h.inicio).getDay()]:"";
       return '<li><span class="fin-v-nome" data-pv>'+esc(p.name)+'</span>'+

@@ -149,6 +149,15 @@ alternativa/backup; não é o endereço usado no dia a dia.
   trás de uma máscara, os blocos sobem em sequência e as barras crescem. Telas que buscam dados marcam o aviso de carregando
   com `data-carregando`; a lista e a tela Hoje só se redesenham quando algo mudou. Trocar a parte da ficha ou a aba do app
   entra suave. Nada se mexe com "reduzir movimento" ligado no aparelho.
+- **Menu recolhível**: no computador, o botão « ao lado da marca deixa o menu só com os ícones (o nome aparece ao passar o
+  mouse); o aparelho lembra (localStorage organizer-menu-recolhido).
+- **Horário fixo na ficha**: ao lado de "quartas, 10:00 · semanal", *Mudar* (ou *Definir horário*) troca a frequência
+  (semanal/quinzenal), a primeira sessão (que dá o dia da semana) e a hora, ou deixa *Sem horário fixo*. O "semanal" não é
+  dedução: é o que foi escolhido em Horários fixos (que vem marcado como semanal ao preencher) ou na sugestão do Google.
+- **Importar planilha**: os avisos (falta a coluna da data ou do valor) ficam na própria tela, ao lado de *Conferir*;
+  aceita datas com hora ("05/03/2025 14:00"), com o dia da semana na frente e por extenso ("5 de março de 2025"); quando
+  nada é reconhecido, mostra exemplos das datas e valores que não entendeu; depois de importar, abre a Análise do ano do
+  período importado e avisa de que mês a que mês entrou.
 - **Pacientes** (etapa 2a): a lista (busca pelo nome, sem acento; filtro Todas/Semanais/Quinzenais/
   Arquivadas; cada linha com o horário fixo da Agenda). *Nova paciente* fica no topo da lista. A ficha abre com o nome
   grande e o horário, as abas *Ficha* e *Link, app e cadastro* (editar, arquivar, excluir, link) e as partes numa coluna à

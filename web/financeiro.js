@@ -327,7 +327,7 @@ document.addEventListener("mousemove",e=>{
 // Importar planilha (fin-importar.js): depois de importar, recarrega o mês e a análise do ano
 function importarHTML(){
   const I=window.TrilhaFinImport;if(!I)return '<p class="hint">Não consegui abrir o importador. Recarregue a página.</p>';
-  I.mount({sb:F.sb,todas:F.todas,depois:async()=>{F.anoDados=null;await carregar();}});
+  I.mount({sb:F.sb,todas:F.todas,depois:async(r)=>{F.anoDados=null;if(r&&r.ate){F.anoRel=Number(r.ate.slice(0,4));F.aba="ano";}await carregar();if(F.aba==="ano")await carregarAno();}});
   return I.html();
 }
 // no mês de hoje, a data de hoje; em outro mês, o primeiro dia dele

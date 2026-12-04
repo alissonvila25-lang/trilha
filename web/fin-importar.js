@@ -7,7 +7,8 @@
 "use strict";
 const T=window.Trilha,esc=T.esc;
 const I={sb:null,todas:[],depois:null,etapa:"inicio",arquivo:"",abas:[],sel:new Set(),cols:[],map:{},
-  ano:new Date().getFullYear(),pagoPadrao:true,manual:{},previa:null,busy:false,ultimos:[],lendo:false};
+  ano:new Date().getFullYear(),pagoPadrao:true,manual:{},previa:null,busy:false,ultimos:[],lendo:false,aviso:""};
+const avisar=t=>{I.aviso=t;pintar();T.toast(t);const el=document.getElementById("fimp-aviso");if(el)el.scrollIntoView({block:"nearest",behavior:"smooth"});};
 const CAMPOS=[["data","Data",true],["receita","Valor recebido (receita)",false],["despesa","Valor de despesa",false],["nome","Paciente ou descrição",false],["situacao","Situação do pagamento",false]];
 const MESES=["jan","fev","mar","abr","mai","jun","jul","ago","set","out","nov","dez"];
 const norm=T.normNome;
@@ -84,15 +85,20 @@ function lerData(v,aba){
     if(v>=1&&v<=31&&ctx.mes)return ok(anoP,ctx.mes,Math.floor(v)); // só o dia, numa aba do mês
     return null;
   }
-  const t=String(v==null?"":v).trim();if(!t)return null;
+  let t=String(v==null?"":v).trim();if(!t)return null;
+  // "05/03/2025 14:00", "2025-03-05T14:00", "seg, 05/03/2025": tira a hora e o dia da semana
+  t=t.replace(/[ T]\d{1,2}[:h]\d{2}(:\d{2})?.*$/i,"").replace(/^[a-zà-ú]{3,}\.?,?\s+(?=\d)/i,"").trim();
   let m=t.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);if(m)return ok(+m[1],+m[2],+m[3]);
+  // "5 de março de 2025", "05 mar 2025", "05/mar/25", "5-mar"
+  m=norm(t).match(/^(\d{1,2}) (?:de )?([a-z]{3})[a-z]* ?(?:de )?(\d{2,4})?$/);
+  if(m&&MESES.includes(m[2]))return ok(m[3]?+m[3]:anoP,MESES.indexOf(m[2])+1,+m[1]);
   m=t.match(/^(\d{1,2})[\/.\-](\d{1,2})(?:[\/.\-](\d{2,4}))?$/);if(m)return ok(m[3]?+m[3]:anoP,+m[2],+m[1]);
   m=t.match(/^(\d{1,2})$/);if(m&&ctx.mes)return ok(anoP,ctx.mes,+m[1]);
   return null;
 }
 const naoPago=v=>/\b(nao|pendente|aberto|a receber|devendo|falta)\b/.test(norm(v));
 function interpretar(){
-  const itens=[],ign={total:0,sem:0};
+  const itens=[],ign={total:0,sem:0,semData:0,semValor:0,exData:[],exValor:[]};
   I.abas.filter(a=>I.sel.has(a.nome)).forEach(a=>{
     const idx=k=>a.nomes.findIndex((n,i)=>(norm(n)||"col"+i)===k);
     const ci={};CAMPOS.forEach(([c])=>{ci[c]=I.map[c]?idx(I.map[c]):-1;});
@@ -109,7 +115,12 @@ function interpretar(){
       let achou=false;
       if(data&&rec){const v=Math.abs(rec);if(v>0){achou=true;itens.push({despesa:rec<0&&(ci.despesa<0||ci.despesa===ci.receita),data,valor:v,nome,pago,aba:a.nome});}}
       if(data&&desp){const v=Math.abs(desp);if(v>0){achou=true;itens.push({despesa:true,data,valor:v,nome,pago:true,aba:a.nome});}}
-      if(!achou&&row.some(c=>c!=null&&String(c).trim()))ign.sem++;
+      if(!achou&&row.some(c=>c!=null&&String(c).trim())){
+        ign.sem++;
+        const td=ci.data>=0?tx("data"):"",tv=ci.receita>=0?tx("receita"):ci.despesa>=0?tx("despesa"):"";
+        if(!data&&td){ign.semData++;if(ign.exData.length<3&&!ign.exData.includes(td))ign.exData.push(td.slice(0,30));}
+        else if(data&&tv&&rec==null&&desp==null){ign.semValor++;if(ign.exValor.length<3&&!ign.exValor.includes(tv))ign.exValor.push(tv.slice(0,30));}
+      }
     }
   });
   // paciente de cada receita: pelo nome (ou a ligação que ela fez à mão)
@@ -147,6 +158,7 @@ function html(){
       '<p class="hint">Sem coluna de data, vale o mês do nome da aba (ex.: "Março 2025"), no dia 1. Valor negativo na coluna de receita conta como despesa. Sem coluna de situação, tudo entra como '+(I.pagoPadrao?"já recebido":"a receber")+'.</p>'+
       '<div class="fin-campos"><label>Ano, quando a data não tiver<input type="number" id="fimp-ano" min="2000" max="2100" value="'+I.ano+'"></label>'+
       '<label class="fimp-check"><input type="checkbox" id="fimp-pago"'+(I.pagoPadrao?" checked":"")+'> Receitas já recebidas</label></div>'+
+      (I.aviso?'<p class="fimp-aviso" id="fimp-aviso" role="alert">'+esc(I.aviso)+'</p>':'')+
       '<div class="btns"><button class="btn" data-fimp="conferir"'+(I.busy?" disabled":"")+'>'+(I.busy?"Conferindo…":"Conferir")+'</button><button class="btn ghost" data-fimp="cancelar">Cancelar</button></div></div>';
   }
   const pv=I.previa,its=pv.itens,rec=its.filter(x=>!x.despesa),desp=its.filter(x=>x.despesa);
@@ -155,10 +167,12 @@ function html(){
   const datas=its.map(x=>x.data).sort();
   return topo+'<div class="fin-form"><h4>Conferir antes de importar</h4>'+
     (its.length?'<p><b>'+rec.length+'</b> receita'+(rec.length===1?'':'s')+' ('+brl(rec.reduce((a,x)=>a+x.valor,0))+') e <b>'+desp.length+'</b> despesa'+(desp.length===1?'':'s')+' ('+brl(desp.reduce((a,x)=>a+x.valor,0))+'), de '+ddmmaa(datas[0])+' a '+ddmmaa(datas[datas.length-1])+'.</p>'
-      :'<p><b>Nada para importar.</b> Confira se as colunas de data e de valor estão certas.</p>')+
+      :'<p class="fimp-aviso" role="alert"><b>Nada para importar.</b> Confira se as colunas de data e de valor estão certas (Voltar às colunas).'+
+        (pv.ign.exData.length?' Não entendi datas como '+pv.ign.exData.map(x=>'“'+esc(x)+'”').join(", ")+': use dia/mês/ano, como 05/03/2025.':'')+
+        (pv.ign.exValor.length?' Não entendi valores como '+pv.ign.exValor.map(x=>'“'+esc(x)+'”').join(", ")+': use só o número, como 150,00.':'')+'</p>')+
     '<p class="hint">'+[pv.ja?pv.ja+' já estava'+(pv.ja>1?'m':'')+' lançado'+(pv.ja>1?'s':'')+' (mesma data, valor e paciente) e não entra'+(pv.ja>1?'m':'')+' de novo':'',
       pv.ign.total?pv.ign.total+' linha'+(pv.ign.total>1?'s':'')+' de total ignorada'+(pv.ign.total>1?'s':''):'',
-      pv.ign.sem?pv.ign.sem+' linha'+(pv.ign.sem>1?'s':'')+' sem data ou sem valor ignorada'+(pv.ign.sem>1?'s':''):''].filter(Boolean).join(" · ")+'</p>'+
+      pv.ign.sem?pv.ign.sem+' linha'+(pv.ign.sem>1?'s':'')+' sem data ou sem valor ignorada'+(pv.ign.sem>1?'s':'')+(its.length&&pv.ign.exData.length?' (datas como '+pv.ign.exData.map(x=>'“'+esc(x)+'”').join(", ")+')':''):''].filter(Boolean).join(" · ")+'</p>'+
     (sp.length?'<span class="eyebrow">Nomes que não reconheci</span><p class="hint">Ligue à paciente certa, ou deixe como descrição (a receita entra sem paciente).</p><ul class="fimp-nomes">'+sp.map(([k,x])=>
       '<li><span data-pv>'+esc(x.nome)+'</span> <span class="muted">('+x.n+')</span><select data-fimp-liga="'+esc(k)+'"><option value="">Deixar como descrição</option>'+
       I.todas.map(p=>'<option value="'+esc(p.id)+'" data-pv>'+esc(p.name)+'</option>').join("")+'</select></li>').join("")+'</ul>':'')+
@@ -187,24 +201,27 @@ async function importar(){
 document.addEventListener("click",async e=>{
   const b=e.target.closest("[data-fimp]");if(!b||I.busy)return;
   const act=b.dataset.fimp;
-  if(act==="cancelar"){I.etapa="inicio";I.previa=null;I.abas=[];pintar();return;}
+  if(act==="cancelar"){I.etapa="inicio";I.previa=null;I.abas=[];I.aviso="";pintar();return;}
   if(act==="voltar"){I.etapa="colunas";pintar();return;}
   if(act==="conferir"){
-    if(!I.map.data&&!I.abas.some(a=>I.sel.has(a.nome)&&mesDaAba(a.nome).mes)){T.toast("Escolha a coluna da data (ou use abas com o mês no nome).");return;}
-    if(!I.map.receita&&!I.map.despesa){T.toast("Escolha a coluna do valor recebido ou da despesa.");return;}
-    if(!I.sel.size){T.toast("Escolha pelo menos uma aba.");return;}
-    I.busy=true;pintar();
-    try{await conferir();I.etapa="conferir";}catch(_){T.toast("Não consegui conferir com o que já está lançado. Confira a internet.");}
-    I.busy=false;pintar();return;
+    if(!I.sel.size){avisar("Escolha pelo menos uma aba para importar.");return;}
+    if(!I.map.data&&!I.abas.some(a=>I.sel.has(a.nome)&&mesDaAba(a.nome).mes)){avisar("Falta dizer qual coluna é a Data (não reconheci pelo título). Escolha em “Data”, logo acima.");return;}
+    if(!I.map.receita&&!I.map.despesa){avisar("Falta dizer qual coluna tem o valor: escolha em “Valor recebido (receita)” ou em “Valor de despesa”, logo acima.");return;}
+    I.aviso="";I.busy=true;pintar();
+    let falhou=false;try{await conferir();I.etapa="conferir";}catch(_){falhou=true;}
+    I.busy=false;pintar();
+    if(falhou)avisar("Não consegui comparar com o que já está lançado. Confira a internet e aperte Conferir de novo.");
+    return;
   }
   if(act==="importar"){
     I.busy=true;pintar();
     const {ids,erro}=await importar();
     I.busy=false;
     if(erro&&!ids.length){T.toast("Não consegui importar. Confira a internet e tente de novo.");pintar();return;}
-    I.etapa="inicio";I.previa=null;I.abas=[];pintar();
-    T.toast(erro?"Importei "+ids.length+" lançamentos e parei por um erro. Confira e importe o resto de novo (o que já entrou não duplica).":ids.length+" lançamentos importados.");
-    if(I.depois)I.depois();
+    const datas=I.previa.itens.map(x=>x.data).sort(),de=datas[0],ate=datas[datas.length-1],mmaa=k=>k.slice(5,7)+"/"+k.slice(0,4);
+    I.etapa="inicio";I.previa=null;I.abas=[];I.aviso="";pintar();
+    T.toast(erro?"Importei "+ids.length+" lançamentos e parei por um erro. Confira e importe o resto de novo (o que já entrou não duplica).":ids.length+" lançamentos importados, de "+mmaa(de)+" a "+mmaa(ate)+". Abrindo a Análise do ano de "+ate.slice(0,4)+".");
+    if(I.depois)I.depois({de,ate});
     return;
   }
   if(act==="desfazer"){
@@ -227,7 +244,7 @@ document.addEventListener("change",async e=>{
     I.sel=new Set(I.abas.map(a=>a.nome));montarColunas();I.etapa="colunas";pintar();return;
   }
   if(t.dataset.fimpAba!=null){if(t.checked)I.sel.add(t.dataset.fimpAba);else I.sel.delete(t.dataset.fimpAba);const m={...I.map};montarColunas();Object.assign(I.map,Object.fromEntries(Object.entries(m).filter(([,v])=>I.cols.some(c=>c.k===v))));pintar();return;}
-  if(t.dataset.fimpCol){I.map[t.dataset.fimpCol]=t.value;return;}
+  if(t.dataset.fimpCol){I.map[t.dataset.fimpCol]=t.value;if(I.aviso){I.aviso="";const el=document.getElementById("fimp-aviso");if(el)el.remove();}return;}
   if(t.id==="fimp-ano"){const n=Number(t.value);if(n>=2000&&n<=2100)I.ano=n;return;}
   if(t.id==="fimp-pago"){I.pagoPadrao=t.checked;return;}
   if(t.dataset.fimpLiga!=null){

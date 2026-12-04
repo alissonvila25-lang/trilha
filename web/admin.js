@@ -156,6 +156,8 @@ const CORES={
 };
 /* Barra lateral: os botões que ficavam no topo viram ícones; os ⋯ abrem os nomes */
 const ICON_PATH={
+  recolher:'<path d="M11 7l-5 5 5 5M18 7l-5 5 5 5"/>',
+  abrirMenu:'<path d="M13 7l5 5-5 5M6 7l5 5-5 5"/>',
   hoje:'<path d="M4 11l8-7 8 7"/><path d="M6 9.5V20h12V9.5"/><path d="M10 20v-5h4v5"/>',
   seta:'<path d="M9 6l6 6-6 6"/>',
   voltar:'<path d="M15 6l-6 6 6 6"/>',
@@ -184,7 +186,11 @@ const icon=k=>'<svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none
 const FER_ICON={lib:"lib",consulta:"consulta",criar:"criar",agenda:"agenda",fin:"cifrao",aniv:"bolo",cores:"cores"};
 /* Menu: no computador, a barra lateral com os nomes; no celular, as abas de baixo (Pacientes, Agenda, Financeiro) e
    "Mais", que abre o menu inteiro por baixo. Olhinho e fundo claro/escuro ficam no pé do menu (e na barra de cima do celular). */
-const MARCA='<div class="marca" aria-hidden="true"><span class="marca-sinal"></span><span>Organizer<b>Clinica</b></span></div>';
+const MENU_KEY="organizer-menu-recolhido";
+const menuRecolhido=()=>{try{return localStorage.getItem(MENU_KEY)==="1";}catch(_){return false;}};
+// no computador, o menu pode ficar só com os ícones (os nomes aparecem ao passar o mouse); o aparelho lembra
+const MARCA_HTML=()=>'<div class="marca-linha"><div class="marca" aria-hidden="true"><span class="marca-sinal"></span><span>Organizer<b>Clinica</b></span></div>'+
+  '<button class="rail-recolher" data-painel="recolher" title="'+(menuRecolhido()?"Abrir o menu":"Recolher o menu")+'" aria-label="'+(menuRecolhido()?"Abrir o menu":"Recolher o menu")+'" aria-expanded="'+!menuRecolhido()+'">'+icon(menuRecolhido()?"abrirMenu":"recolher")+'</button></div>';
 function peHTML(){
   const esc_=fundoEscuro(),pv=privado();
   return '<button class="pe-btn" data-painel="fundo" title="'+(esc_?"Usar fundo claro":"Usar fundo escuro")+'" aria-label="'+(esc_?"Usar fundo claro":"Usar fundo escuro")+'">'+icon(esc_?"sol":"lua")+'</button>'+
@@ -202,7 +208,7 @@ function renderRail(p,nArq){
   renderAbas(p);
   const it=(act,ic,label,on,extra)=>'<button class="rail-btn" data-act="'+act+'" title="'+label+'" aria-label="'+label+'"'+(on!=null?' aria-pressed="'+!!on+'"':'')+(extra||"")+'>'+icon(ic)+'<span class="rail-label">'+label+'</span></button>';
   if(S.secretaria){
-    nav.innerHTML='<button class="rail-btn rail-toggle" data-act="rail" aria-expanded="'+S.railOpen+'" title="Fechar" aria-label="Fechar o menu">'+icon("mais")+'<span class="rail-label">Fechar</span></button>'+MARCA+
+    nav.innerHTML='<button class="rail-btn rail-toggle" data-act="rail" aria-expanded="'+S.railOpen+'" title="Fechar" aria-label="Fechar o menu">'+icon("mais")+'<span class="rail-label">Fechar</span></button>'+MARCA_HTML()+
       FERRAMENTAS.filter(([k])=>k==="agenda"||k==="fin").map(([k,l])=>it(k,FER_ICON[k],l,S.lib===k)).join("")+
       '<span class="rail-fim"></span><div class="rail-pe">'+peHTML()+it("refresh","atualizar","Atualizar")+it("logout","sair","Sair").replace('class="rail-btn"','class="rail-btn rail-sair"')+'</div>';
     nav.classList.toggle("aberta",S.railOpen);document.body.classList.toggle("rail-aberta",S.railOpen);return;
@@ -212,7 +218,7 @@ function renderRail(p,nArq){
       const n=k==="aniv"?window.TrilhaAniversarios.hojeN():0,lab=n?l+" · hoje tem "+n+(n===1?" aniversário":" aniversários"):l;
       return it(k,FER_ICON[k],lab,S.lib===k).replace('<span class="rail-label">',n?'<i class="rail-badge" aria-hidden="true">'+n+'</i><span class="rail-label">':'<span class="rail-label">');
   };
-  nav.innerHTML='<button class="rail-btn rail-toggle" data-act="rail" aria-expanded="'+S.railOpen+'" title="Fechar" aria-label="Fechar o menu">'+icon("mais")+'<span class="rail-label">Fechar</span></button>'+MARCA+
+  nav.innerHTML='<button class="rail-btn rail-toggle" data-act="rail" aria-expanded="'+S.railOpen+'" title="Fechar" aria-label="Fechar o menu">'+icon("mais")+'<span class="rail-label">Fechar</span></button>'+MARCA_HTML()+
     it("hoje","hoje","Hoje",S.lib==="hoje")+
     it("home","pacientes","Pacientes",!S.lib)+
     ferr("agenda")+ferr("fin")+'<span class="rail-sep" aria-hidden="true"></span>'+
@@ -345,10 +351,22 @@ function listaHTML(){
       '<ul class="pac-lista" id="pac-lista">'+linhasHTML()+'</ul>'
       :'<div class="panel"><p>Comece cadastrando a primeira paciente: ela ganha um link próprio para o app.</p><div class="btns"><button class="btn" data-act="new">Nova paciente</button></div></div>');
 }
+// horário fixo: o dia da semana vem da data da primeira sessão (como em Agenda > Horários fixos); a frequência é escolha dela
+function horEditHTML(p){
+  const h=S.horarios[p.id]||{};
+  return '<form class="fx-hor" id="fx-hor-form"><label>Frequência<select id="fx-hor-freq"><option value="semanal"'+(h.frequencia!=="quinzenal"?" selected":"")+'>Semanal (toda semana)</option><option value="quinzenal"'+(h.frequencia==="quinzenal"?" selected":"")+'>Quinzenal (a cada 2 semanas)</option></select></label>'+
+    '<label>Primeira sessão (dá o dia da semana)<input type="date" id="fx-hor-inicio" value="'+T.esc(String(h.inicio||"").slice(0,10))+'" required></label>'+
+    '<label>Hora<input type="time" id="fx-hor-hora" value="'+T.esc(String(h.hora||"").slice(0,5))+'"></label>'+
+    '<span class="btns"><button class="btn cx-small" type="submit">Salvar</button><button class="btn ghost cx-small" type="button" data-act="hor-cancelar">Cancelar</button>'+
+    (h.inicio?'<button class="btn ghost cx-small" type="button" data-act="hor-tirar">Sem horário fixo</button>':'')+'</span>'+
+    '<p class="hint">É daqui (e de Agenda → Horários fixos) que vem o "semanal" ou "quinzenal": quem cadastra o horário escolhe. As sessões da Agenda e as mensalidades por sessão seguem esta frequência.</p></form>';
+}
 function fichaCabHTML(p){
   const sub=[horarioTxt(p.id)||"sem horário fixo",desdeTxt(p)].filter(Boolean).join(" · ");
   return '<button class="voltar" data-act="home">'+icon("voltar")+'Pacientes</button>'+
-    '<div class="fx-cab"><div class="fx-linha">'+avatar(p,52)+'<div class="fx-txt"><h1 class="fx-nome" data-pv>'+T.esc(p.name)+'</h1><p class="fx-sub">'+T.esc(sub)+'</p></div></div>'+
+    '<div class="fx-cab"><div class="fx-linha">'+avatar(p,52)+'<div class="fx-txt"><h1 class="fx-nome" data-pv>'+T.esc(p.name)+'</h1><p class="fx-sub">'+T.esc(sub)+
+      (S.horEdit?'':' <button class="linkish fx-hor-mudar" data-act="hor-editar">'+(S.horarios[p.id]?"Mudar":"Definir horário")+'</button>')+'</p></div></div>'+
+    (S.horEdit?horEditHTML(p):'')+
     '<div class="tabs fx-abas" role="tablist">'+[["caso","Ficha"],["acesso","Link, app e cadastro"]].map(([k,l])=>
       '<button class="tab" role="tab" data-tab="'+k+'" aria-selected="'+(S.tab===k)+'">'+l+'</button>').join("")+'</div></div>';
 }
@@ -363,7 +381,7 @@ async function abrirPaciente(id,sec){
   if(window.TrilhaCase.pending())window.TrilhaCase.flush();
   const mudou=S.current!==id;
   S.lib=false;S.creating=false;S.vista="ficha";S.current=id;
-  if(mudou){S.draft=null;S.confirm=null;S.importing=null;try{await loadDays();}catch(_){T.toast("Não consegui carregar o histórico.");}}
+  if(mudou){S.draft=null;S.confirm=null;S.importing=null;S.horEdit=false;try{await loadDays();}catch(_){T.toast("Não consegui carregar o histórico.");}}
   if(mudou||sec){S.tab="caso";if(sec)window.TrilhaCase.setSection(sec);}
   render();marcarEndereco();window.scrollTo(0,0);
 }
@@ -738,6 +756,7 @@ document.addEventListener("click",async e=>{
   const p=cur(),ds=b.dataset;
   if(b.id==="pv-toggle"||ds.painel==="privado"){setPrivado(!privado());render();return;}
   if(b.id==="fundo-toggle"||ds.painel==="fundo"){setFundo(fundoEscuro()?"claro":"escuro");return;}
+  if(ds.painel==="recolher"){const on=!menuRecolhido();try{localStorage.setItem(MENU_KEY,on?"1":"0");}catch(_){}document.body.classList.toggle("menu-recolhido",on);renderRail(p,S.patients.filter(arquivada).length);return;}
   if(ds.act==="fundo-op"){setFundo(ds.arg);return;}
   if(S.railOpen&&b.closest("#abas")&&ds.act!=="rail"){S.railOpen=false;}
   if(ds.act==="rail"){S.railOpen=!S.railOpen;renderRail(p,S.patients.filter(arquivada).length);return;}
@@ -750,6 +769,13 @@ document.addEventListener("click",async e=>{
       loadHorarios().then(mudou=>{if(mudou&&S.vista==="lista"&&!S.lib&&!S.creating){const l=document.getElementById("pac-lista");if(l)l.innerHTML=linhasHTML();}});return;}
   }
   if(ds.act==="abrir"){abrirPaciente(ds.arg,ds.sec);return;}
+  if(ds.act==="hor-editar"){S.horEdit=true;render();const el=document.getElementById("fx-hor-freq");if(el)el.focus();return;}
+  if(ds.act==="hor-cancelar"){S.horEdit=false;render();return;}
+  if(ds.act==="hor-tirar"&&p){
+    S.busy=true;let error;try{({error}=await sb.from("agenda_horarios").delete().eq("patient_id",p.id));}catch(x){error=x;}S.busy=false;
+    if(error){T.toast("Não consegui salvar. Confira a internet e tente de novo.");return;}
+    S.horEdit=false;await loadHorarios();render();T.toast("Sem horário fixo. As sessões dela saem da Agenda (as extras continuam).");return;
+  }
   if(ds.act==="nota"){window.TrilhaCase.novaNota();await abrirPaciente(ds.arg,"notas");return;}
   if(ds.act==="hoje"){
     if(S.dirty){T.toast(SALVE_CFG);return;}
@@ -994,6 +1020,14 @@ document.addEventListener("submit",async e=>{
     if(error){er.hidden=false;er.textContent="E-mail ou senha incorretos.";return;}
     showMain();
   }
+  if(e.target.id==="fx-hor-form"){
+    e.preventDefault();const p=cur();if(!p)return;
+    const inicio=document.getElementById("fx-hor-inicio").value,hora=document.getElementById("fx-hor-hora").value||null,frequencia=document.getElementById("fx-hor-freq").value;
+    if(!inicio){T.toast("Escolha a data da primeira sessão: é ela que dá o dia da semana.");return;}
+    S.busy=true;let error;try{({error}=await sb.from("agenda_horarios").upsert({patient_id:p.id,frequencia,inicio,hora},{onConflict:"patient_id"}));}catch(x){error=x;}S.busy=false;
+    if(error){T.toast("Não consegui salvar. Confira a internet e tente de novo.");return;}
+    S.horEdit=false;await loadHorarios();render();T.toast("Horário salvo: "+horarioTxt(p.id)+".");return;
+  }
   if(e.target.id==="new-form"){
     e.preventDefault();
     const name=document.getElementById("new-name").value.trim();if(!name)return;
@@ -1020,7 +1054,7 @@ async function showMain(){
   try{const {data}=await sb.auth.getUser();const md=data&&data.user&&data.user.user_metadata||{};S.tema=T.aplicarTema(md.tema);
     S.arq=new Set(Array.isArray(md.arquivados)?md.arquivados.map(String):[]);}catch(_){}
   document.getElementById("rail").hidden=false;document.getElementById("abas").hidden=false;document.getElementById("pv-toggle").hidden=false;document.getElementById("fundo-toggle").hidden=false;
-  document.body.classList.add("com-rail");setPrivado(privado());marcarFundo();
+  document.body.classList.add("com-rail");document.body.classList.toggle("menu-recolhido",menuRecolhido());setPrivado(privado());marcarFundo();
   // secretária de alguma psicóloga? então só a Agenda e o Financeiro dela
   const c=await contextoSecretaria();
   if(c){S.secretaria={dono:c.dono,fin:c.fin||{}};document.getElementById("pv-toggle").hidden=true;S.patients=(c.pacientes||[]).map(p=>({...p,config:T.normConfig({}),token:"",point_offset:0,celebrated:{}}));ordenar();S.lib="agenda";render();return;}
