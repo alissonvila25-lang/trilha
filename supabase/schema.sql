@@ -742,6 +742,10 @@ create policy "dona gerencia horarios" on public.agenda_horarios
   using (exists (select 1 from public.patients p where p.id = patient_id and p.owner = auth.uid()))
   with check (exists (select 1 from public.patients p where p.id = patient_id and p.owner = auth.uid()));
 revoke all on public.agenda_horarios from anon;
+-- horários que valeram antes (quando a paciente muda de dia ou de hora no meio do processo): [{inicio, ate, frequencia, hora}].
+-- As sessões de antes continuam na Agenda e nas contas do Financeiro como foram.
+alter table public.agenda_horarios add column if not exists anteriores jsonb not null default '[]'::jsonb
+  check (jsonb_typeof(anteriores) = 'array' and jsonb_array_length(anteriores) <= 60);
 
 create table if not exists public.agenda_excecoes (
   id         uuid primary key default gen_random_uuid(),
@@ -824,7 +828,7 @@ begin
   end if;
   return json_build_object(
     'duracao', v_dur,
-    'horarios', coalesce((select json_agg(json_build_object('id', h.patient_id, 'nome', p.name, 'frequencia', h.frequencia, 'inicio', h.inicio, 'hora', h.hora))
+    'horarios', coalesce((select json_agg(json_build_object('id', h.patient_id, 'nome', p.name, 'frequencia', h.frequencia, 'inicio', h.inicio, 'hora', h.hora, 'anteriores', h.anteriores))
                           from public.agenda_horarios h join public.patients p on p.id = h.patient_id
                           where p.owner = v_owner and not (v_arq ? p.id::text)), '[]'::json),
     'excecoes', coalesce((select json_agg(json_build_object('id', e.id, 'patient_id', e.patient_id, 'nome', p.name, 'data', e.data, 'tipo', e.tipo, 'hora', e.hora))

@@ -58,8 +58,7 @@ async function refresh(){
 // horário fixo de cada paciente (da Agenda), para a lista e o cabeçalho da ficha; sem a tabela, fica sem
 async function loadHorarios(){
   const antes=JSON.stringify(S.horarios);
-  try{const {data,error}=await sb.from("agenda_horarios").select("patient_id,frequencia,inicio,hora");
-    if(!error){S.horarios={};(data||[]).forEach(h=>{S.horarios[h.patient_id]=h;});}}catch(_){}
+  try{const data=await T.lerHorarios(sb);S.horarios={};data.forEach(h=>{S.horarios[h.patient_id]=h;});}catch(_){}
   return JSON.stringify(S.horarios)!==antes; // mudou?
 }
 /* Secretária: a conta dela está cadastrada (pelo e-mail) na equipe de uma psicóloga. Vê só a Agenda e o Financeiro dela;
@@ -362,13 +361,7 @@ function listaHTML(){
 }
 // horário fixo: o dia da semana vem da data da primeira sessão (como em Agenda > Horários fixos); a frequência é escolha dela
 function horEditHTML(p){
-  const h=S.horarios[p.id]||{};
-  return '<form class="fx-hor" id="fx-hor-form"><label>Frequência<select id="fx-hor-freq"><option value="semanal"'+(h.frequencia!=="quinzenal"?" selected":"")+'>Semanal (toda semana)</option><option value="quinzenal"'+(h.frequencia==="quinzenal"?" selected":"")+'>Quinzenal (a cada 2 semanas)</option></select></label>'+
-    '<label>Primeira sessão (dá o dia da semana)<input type="date" id="fx-hor-inicio" value="'+T.esc(String(h.inicio||"").slice(0,10))+'" required></label>'+
-    '<label>Hora<input type="time" id="fx-hor-hora" value="'+T.esc(String(h.hora||"").slice(0,5))+'"></label>'+
-    '<span class="btns"><button class="btn cx-small" type="submit">Salvar</button><button class="btn ghost cx-small" type="button" data-act="hor-cancelar">Cancelar</button>'+
-    (h.inicio?'<button class="btn ghost cx-small" type="button" data-act="hor-tirar">Sem horário fixo</button>':'')+'</span>'+
-    '<p class="hint">É daqui (e de Agenda → Horários fixos) que vem o "semanal" ou "quinzenal": quem cadastra o horário escolhe. As sessões da Agenda e as mensalidades por sessão seguem esta frequência.</p></form>';
+  return window.TrilhaAgenda.horEditorHTML(S.horarios[p.id],{pre:"fx-hor",act:"data-act",tirar:true});
 }
 function fichaCabHTML(p){
   const sub=[horarioTxt(p.id)||"sem horário fixo",desdeTxt(p)].filter(Boolean).join(" · ");
@@ -780,6 +773,10 @@ document.addEventListener("click",async e=>{
   if(ds.act==="abrir"){abrirPaciente(ds.arg,ds.sec);return;}
   if(ds.act==="hor-editar"){S.horEdit=true;render();const el=document.getElementById("fx-hor-freq");if(el)el.focus();return;}
   if(ds.act==="hor-cancelar"){S.horEdit=false;render();return;}
+  if(ds.act==="hor-ant-apagar"&&p&&S.horarios[p.id]){
+    if(S.busy)return;S.busy=true;const r=await window.TrilhaAgenda.horApagarAnterior(sb,S.horarios[p.id],Number(ds.arg));S.busy=false;
+    T.toast(r.erro||r.msg);if(!r.erro){await loadHorarios();render();}return;
+  }
   if(ds.act==="hor-tirar"&&p){
     S.busy=true;let error;try{({error}=await sb.from("agenda_horarios").delete().eq("patient_id",p.id));}catch(x){error=x;}S.busy=false;
     if(error){T.toast("Não consegui salvar. Confira a internet e tente de novo.");return;}
@@ -1031,11 +1028,10 @@ document.addEventListener("submit",async e=>{
   }
   if(e.target.id==="fx-hor-form"){
     e.preventDefault();const p=cur();if(!p)return;
-    const inicio=document.getElementById("fx-hor-inicio").value,hora=document.getElementById("fx-hor-hora").value||null,frequencia=document.getElementById("fx-hor-freq").value;
-    if(!inicio){T.toast("Escolha a data da primeira sessão: é ela que dá o dia da semana.");return;}
-    S.busy=true;let error;try{({error}=await sb.from("agenda_horarios").upsert({patient_id:p.id,frequencia,inicio,hora},{onConflict:"patient_id"}));}catch(x){error=x;}S.busy=false;
-    if(error){T.toast("Não consegui salvar. Confira a internet e tente de novo.");return;}
-    S.horEdit=false;await loadHorarios();render();T.toast("Horário salvo: "+horarioTxt(p.id)+".");return;
+    if(S.busy)return;
+    S.busy=true;let r;try{r=await window.TrilhaAgenda.horSalvar(sb,S.horarios[p.id],p.id,window.TrilhaAgenda.horLerForm("fx-hor"));}catch(_){r={erro:"Não consegui salvar. Confira a internet e tente de novo."};}S.busy=false;
+    if(r.erro){T.toast(r.erro);return;}
+    S.horEdit=false;await loadHorarios();render();T.toast(r.msg);return;
   }
   if(e.target.id==="new-form"){
     e.preventDefault();

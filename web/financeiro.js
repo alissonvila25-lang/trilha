@@ -44,7 +44,7 @@ async function carregar(){
       pedir(tab().select(COLS).is("pago_em",null).neq("tipo","despesa")),
       pedir(F.sb.from("fin_pacientes").select("patient_id,modo,valor,sessoes")),
       pedir(tab().select(COLS).eq("tipo","despesa").gte("data",key(F.ano,F.mes-1,1)).lte("data",key(F.ano,F.mes,0))),
-      pedir(F.sb.from("agenda_horarios").select("patient_id,frequencia,inicio,hora")),
+      T.lerHorarios(F.sb),
       pedir(F.sb.from("agenda_excecoes").select("id,patient_id,data,tipo,hora")),
       // todos os pacotes, de qualquer mês: as sessões descontam do pacote mesmo que ele tenha sido pago meses antes
       pedir(tab().select(COLS).eq("tipo","pacote")),

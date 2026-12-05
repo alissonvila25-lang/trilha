@@ -187,6 +187,12 @@ alternativa/backup; não é o endereço usado no dia a dia.
   "Emitida em", número da página), e a frase cortada pela página volta a ficar inteira. Nota de sessão e sessão do
   prontuário importadas de arquivos separados, no mesmo dia, são ligadas (não aparecem mais como "sem prontuário"). A
   sessão criada a partir da nota pega a hora do título ("Sessão 04/08 (14h)" → 14:00).
+- **Horário fixo com histórico** (coluna `agenda_horarios.anteriores`, rode o schema.sql): na ficha (*Mudar*) e em Agenda →
+  Horários fixos (*Mudar*), quem já tem horário escolhe *A paciente passou para outro dia, hora ou frequência* (pede a
+  primeira sessão no horário novo; o antigo vale até a véspera e fica em "Horários anteriores") ou *Corrigir* (estava
+  errado desde o começo). Agenda, Hoje, contas do Financeiro e pacotes calculam cada mês com o horário que valia; o feed do
+  Google vira uma série por horário (a antiga com UNTIL). Apagar um horário anterior tira as sessões daquele período. Quem
+  não tem horário continua com os campos que salvam sozinhos. Banco sem a coluna: funciona como antes e o editor avisa.
 - **Olhinho**: esconde também o valor a receber em *Pede sua atenção* (Hoje) e os valores do balão do gráfico do ano.
 - **Ícone da aba do painel**: a marca do menu (quadrado com a barrinha), na cor da paleta escolhida (icons/marca.svg de reserva).
 - **Pacientes** (etapa 2a): a lista (busca pelo nome, sem acento; filtro Todas/Semanais/Quinzenais/

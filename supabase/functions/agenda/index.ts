@@ -33,7 +33,8 @@ const json = (body: unknown, status: number, h: Record<string, string>) =>
   new Response(JSON.stringify(body), { status, headers: { ...h, "content-type": "application/json" } });
 
 /* ---------- .ics das sessões ---------- */
-type Horario = { id: string; nome: string; frequencia: string; inicio: string; hora: string | null };
+type Periodo = { inicio: string; ate: string; frequencia: string; hora: string | null };
+type Horario = { id: string; nome: string; frequencia: string; inicio: string; hora: string | null; anteriores?: Periodo[] };
 type Excecao = { id: string; patient_id: string; nome: string; data: string; tipo: string; hora: string | null };
 
 // texto do iCalendar: escapa \ ; , e quebra de linha
@@ -73,11 +74,19 @@ export function montarIcs(dados: { duracao: number; horarios: Horario[]; excecoe
     : "DT" + (fim ? "END" : "START") + ";VALUE=DATE:" + dia(fim ? diaSeguinte(d) : d);
   for (const h of dados.horarios || []) {
     const desm = (dados.excecoes || []).filter((e) => e.patient_id === h.id && e.tipo === "desmarcada");
-    L.push("BEGIN:VEVENT", "UID:sessao-" + h.id + "@organizer-clinica", "DTSTAMP:" + stamp, "SUMMARY:" + txt(h.nome),
-      quando(h.inicio, h.hora, false), quando(h.inicio, h.hora, true),
-      "RRULE:FREQ=WEEKLY;INTERVAL=" + (h.frequencia === "quinzenal" ? 2 : 1));
-    if (desm.length) L.push(h.hora ? "EXDATE;TZID=" + TZ + ":" + desm.map((e) => local(e.data, hhmm(h.hora))).join(",") : "EXDATE;VALUE=DATE:" + desm.map((e) => dia(e.data)).join(","));
-    L.push("END:VEVENT");
+    // o horário de agora e os que valeram antes (até a véspera do seguinte): cada um é uma série no calendário
+    const anteriores = (Array.isArray(h.anteriores) ? h.anteriores : []).filter((p) => /^\d{4}-\d{2}-\d{2}$/.test(String(p && p.inicio)) && /^\d{4}-\d{2}-\d{2}$/.test(String(p && p.ate)) && p.inicio <= p.ate);
+    const series = [...anteriores.map((p) => ({ ...p, uid: "sessao-" + h.id + "-" + p.inicio })), { inicio: h.inicio, ate: null as string | null, frequencia: h.frequencia, hora: h.hora, uid: "sessao-" + h.id }];
+    for (const s of series) {
+      // UNTIL em UTC: 23:59 do último dia em São Paulo (-3h) é 02:59 do dia seguinte
+      const ate = s.ate ? (s.hora ? ";UNTIL=" + dia(diaSeguinte(s.ate)) + "T025959Z" : ";UNTIL=" + dia(s.ate)) : "";
+      L.push("BEGIN:VEVENT", "UID:" + s.uid + "@organizer-clinica", "DTSTAMP:" + stamp, "SUMMARY:" + txt(h.nome),
+        quando(s.inicio, s.hora, false), quando(s.inicio, s.hora, true),
+        "RRULE:FREQ=WEEKLY;INTERVAL=" + (s.frequencia === "quinzenal" ? 2 : 1) + ate);
+      const dx = desm.filter((e) => e.data >= s.inicio && (!s.ate || e.data <= s.ate));
+      if (dx.length) L.push(s.hora ? "EXDATE;TZID=" + TZ + ":" + dx.map((e) => local(e.data, hhmm(s.hora))).join(",") : "EXDATE;VALUE=DATE:" + dx.map((e) => dia(e.data)).join(","));
+      L.push("END:VEVENT");
+    }
   }
   for (const e of (dados.excecoes || []).filter((x) => x.tipo === "extra")) {
     L.push("BEGIN:VEVENT", "UID:extra-" + e.id + "@organizer-clinica", "DTSTAMP:" + stamp, "SUMMARY:" + txt(e.nome + " (sessão extra)"),

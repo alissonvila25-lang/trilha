@@ -642,11 +642,73 @@ function celebrate(kind){
   requestAnimationFrame(frame);
 }
 
+/* ---------- horário fixo com histórico ----------
+   agenda_horarios guarda o horário de agora (inicio, frequencia, hora) e, em "anteriores", os horários que valeram antes:
+   [{inicio, ate, frequencia, hora}]. Quando a paciente muda de dia ou de hora no meio do processo, o horário antigo
+   vale até a véspera da primeira sessão no novo: as sessões de antes continuam na Agenda (e nas contas do Financeiro)
+   como foram. Banco sem a coluna (schema.sql ainda não rodado): funciona como antes, sem guardar o antigo. */
+const DATA_RE=/^\d{4}-\d{2}-\d{2}$/;
+let semHistorico=false;
+const horaCurta=h=>String(h||"").slice(0,5);
+function normAnteriores(x){
+  return (Array.isArray(x)?x:[]).filter(p=>p&&DATA_RE.test(String(p.inicio||""))&&DATA_RE.test(String(p.ate||""))&&p.inicio<=p.ate)
+    .map(p=>({inicio:p.inicio,ate:p.ate,frequencia:p.frequencia==="quinzenal"?"quinzenal":"semanal",hora:horaCurta(p.hora)}))
+    .sort((a,b)=>a.inicio<b.inicio?-1:1).slice(-40);
+}
+const semColuna=e=>!!e&&(e.code==="42703"||e.code==="PGRST204"||/anteriores/.test(String(e.message||"")));
+// lê os horários (com o histórico, se o banco já tem a coluna); devolve as linhas com anteriores normalizados
+async function lerHorarios(sb){
+  let {data,error}=await sb.from("agenda_horarios").select("patient_id,frequencia,inicio,hora,anteriores");
+  if(error&&semColuna(error)){semHistorico=true;({data,error}=await sb.from("agenda_horarios").select("patient_id,frequencia,inicio,hora"));}
+  else if(!error)semHistorico=false;
+  if(error)throw error;
+  return (data||[]).map(h=>({...h,anteriores:normAnteriores(h.anteriores)}));
+}
+// grava um horário; sem a coluna no banco, grava sem o histórico e avisa (semHistorico)
+async function salvarHorario(sb,row){
+  const r={patient_id:row.patient_id,frequencia:row.frequencia,inicio:row.inicio,hora:row.hora||null};
+  if(!semHistorico){
+    const {error}=await sb.from("agenda_horarios").upsert({...r,anteriores:normAnteriores(row.anteriores)},{onConflict:"patient_id"});
+    if(!error||!semColuna(error))return {error,semHistorico:false};
+    semHistorico=true;
+  }
+  const {error}=await sb.from("agenda_horarios").upsert(r,{onConflict:"patient_id"});
+  return {error,semHistorico:true};
+}
+const diasEntre=(a,b)=>Math.round((keyDate(b)-keyDate(a))/864e5);
+// o dia da semana, a hora, a frequência e (no quinzenal) a semana: mudou algum? então é outro horário
+function mesmoHorario(a,b){
+  if(!a||!b||a.frequencia!==b.frequencia||horaCurta(a.hora)!==horaCurta(b.hora))return false;
+  const d=diasEntre(a.inicio,b.inicio);return d%(a.frequencia==="quinzenal"?14:7)===0;
+}
+/* atual: o horário de agora (ou null); novo: {patient_id, frequencia, inicio, hora}; modo: "apartir" (o antigo vale até a
+   véspera de novo.inicio), "corrigir" (estava errado desde o começo) ou "auto" (a partir, se a data é depois do começo
+   e o horário mudou). Devolve {row, guardou} ou {erro}. */
+function mudarHorario(atual,novo,modo){
+  const ant=normAnteriores(atual&&atual.anteriores);
+  const base={patient_id:novo.patient_id,frequencia:novo.frequencia==="quinzenal"?"quinzenal":"semanal",inicio:novo.inicio,hora:novo.hora||null};
+  if(!DATA_RE.test(String(base.inicio||"")))return {erro:"Escolha a data da primeira sessão: é ela que dá o dia da semana."};
+  if(modo==="auto")modo=atual&&atual.inicio&&base.inicio>atual.inicio&&!mesmoHorario(atual,base)?"apartir":"corrigir";
+  if(modo==="apartir"&&atual&&atual.inicio){
+    if(base.inicio<=atual.inicio)return {erro:"A primeira sessão no horário novo precisa ser depois de "+keyDate(atual.inicio).toLocaleDateString("pt-BR")+" (quando começou o horário de agora)."};
+    if(mesmoHorario(atual,base))return {erro:"O dia, a hora e a frequência continuam os mesmos: não há o que mudar a partir dessa data."};
+    return {row:{...base,anteriores:[...ant,{inicio:atual.inicio,ate:shiftKey(base.inicio,-1),frequencia:atual.frequencia,hora:horaCurta(atual.hora)}]},guardou:true};
+  }
+  // corrigir: os horários antigos que passam do novo começo são cortados na véspera
+  const fim=shiftKey(base.inicio,-1);
+  return {row:{...base,anteriores:ant.filter(p=>p.inicio<=fim).map(p=>p.ate>fim?{...p,ate:fim}:p)},guardou:false};
+}
+// todos os períodos de um horário, do mais antigo ao de agora: [{inicio, ate|null, frequencia, hora}]
+const periodosHorario=h=>!h?[]:[...normAnteriores(h.anteriores),...(h.inicio?[{inicio:h.inicio,ate:null,frequencia:h.frequencia,hora:horaCurta(h.hora)}]:[])];
+const SEMANA_PL=["domingos","segundas","terças","quartas","quintas","sextas","sábados"];
+const horarioTxt=p=>SEMANA_PL[keyDate(p.inicio).getDay()]+(p.hora?", "+horaCurta(p.hora):"")+" · "+(p.frequencia||"semanal");
+
 // olhinho do painel fechado (para gravar a tela): nomes de pacientes viram asteriscos
 const pv=s=>document.documentElement.classList.contains("privado")?"******":s;
 window.Trilha={temTrilha,pv,CELEB_LABEL,EMPTY_CONFIG,TEMAS,aplicarTema,temaValido,DEFAULT_CONFIG,REALIDADE_SCALE,todayKey,shiftKey,keyDate,dayLabel,normConfig,byPoints,bySuds,dayPoints,rawPoints,totalPoints,
   nearWindow,sortedRewards,rewardStatus,rewardCycle,nextUp,nearest,pickStyle,esc,sudsChip,sudsClass,realidadeShort,realidadeHistory,
   weekStart,periodRange,periodStats,comparePeriods,HUMOR,EMOCOES,normHumor,humorLabel,humorClass,humorFace,normNome,casaNome,
+  lerHorarios,salvarHorario,mudarHorario,periodosHorario,normAnteriores,mesmoHorario,horarioTxt,horSemHistorico:()=>semHistorico,
   ESCALAS,temEscala,normEscalas,ESCALA_CADA,escalaCadaTxt,escalaProxima,escalaPendente,respostasValidas,pontuarEscala,alertaEscala,EXERCICIOS,temExercicio,normExercicios,normRegistro,valorCampo,
   normMateriais,MODELO_CAMPOS,normModeloApp,
   MASCOTE_CORES,MASCOTE_FASES,MASCOTE_FRASES,mascoteDias,mascoteEstado,mascoteCor,mascoteSVG,

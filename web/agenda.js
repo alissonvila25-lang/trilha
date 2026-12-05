@@ -36,22 +36,26 @@ const pacDe=id=>A.pacientes.find(x=>x.id===id)||null;
 const nomeMesDe=k=>T.keyDate(k).toLocaleDateString("pt-BR",{month:"long"});
 
 /* ---------- as contas ---------- */
-// as datas em que o horário fixo cai no mês (m de 0 a 11), a partir da primeira sessão
-function datasFixas(h,ano,m){
-  if(!h||!h.inicio)return [];
-  const passo=h.frequencia==="quinzenal"?14:7,out=[],ult=new Date(ano,m+1,0).getDate();
-  for(let d=1;d<=ult;d++){
-    const k=key(ano,m,d),n=dias(h.inicio,k);
-    if(n>=0&&n%passo===0)out.push(k);
-  }
-  return out;
+// as sessões do horário fixo no mês (m de 0 a 11), cada uma com a hora do horário que valia no dia: o de agora, a partir
+// da primeira sessão, e os anteriores (quando ela mudou de dia ou de hora), cada um até a véspera do seguinte
+function fixasDoMes(h,ano,m){
+  const out=[],ult=new Date(ano,m+1,0).getDate();
+  T.periodosHorario(h).forEach(p=>{
+    const passo=p.frequencia==="quinzenal"?14:7;
+    for(let d=1;d<=ult;d++){
+      const k=key(ano,m,d),n=dias(p.inicio,k);
+      if(n>=0&&n%passo===0&&(!p.ate||k<=p.ate))out.push({data:k,hora:p.hora||""});
+    }
+  });
+  return out.sort((a,b)=>a.data<b.data?-1:1);
 }
+const datasFixas=(h,ano,m)=>fixasDoMes(h,ano,m).map(x=>x.data);
 // as sessões do mês de uma lista de horários: tira as desmarcadas, põe as extras
 function sessoesDoMes(horarios,excecoes,ano,m){
   const a=key(ano,m,1),b=key(ano,m+1,0),no=x=>x.data>=a&&x.data<=b,out=[];
   const desm=new Set(excecoes.filter(x=>x.tipo==="desmarcada").map(x=>x.patient_id+"|"+x.data));
-  Object.values(horarios).forEach(h=>datasFixas(h,ano,m).forEach(data=>{
-    out.push({patient_id:h.patient_id,data,hora:h.hora||"",tipo:"fixa",desmarcada:desm.has(h.patient_id+"|"+data)});
+  Object.values(horarios).forEach(h=>fixasDoMes(h,ano,m).forEach(({data,hora})=>{
+    out.push({patient_id:h.patient_id,data,hora,tipo:"fixa",desmarcada:desm.has(h.patient_id+"|"+data)});
   }));
   excecoes.filter(x=>x.tipo==="extra"&&no(x)).forEach(x=>out.push({patient_id:x.patient_id,data:x.data,hora:x.hora||"",tipo:"extra",id:x.id}));
   return out.sort((x,y)=>x.data<y.data?-1:x.data>y.data?1:x.hora<y.hora?-1:x.hora>y.hora?1:0);
@@ -90,7 +94,7 @@ async function carregar(){
   const pedido=++A.pedido;
   try{
     const [hs,ex]=await Promise.all([
-      pedir(A.sb.from("agenda_horarios").select("patient_id,frequencia,inicio,hora")),
+      T.lerHorarios(A.sb),
       pedir(A.sb.from("agenda_excecoes").select("id,patient_id,data,tipo,hora"))
     ]);
     if(pedido!==A.pedido)return;
@@ -457,12 +461,66 @@ function extraHTML(){
     '<p class="hint">Para remarcar: desmarque a sessão no calendário e coloque aqui o dia novo.</p>'+
     '<div class="btns"><button class="btn" type="submit">Adicionar</button></div></form>';
 }
+/* ---------- editor do horário fixo (na ficha da paciente e em Horários fixos) ----------
+   Quem já tem horário escolhe: mudou a partir de uma data (o horário antigo continua valendo para as sessões de antes)
+   ou corrigir (estava errado desde o começo). o: {pre: prefixo dos ids, act: "data-act" ou "data-ag", tirar: botão
+   "Sem horário fixo"}. */
+const fmtCurta=k=>T.keyDate(k).toLocaleDateString("pt-BR",{day:"2-digit",month:"2-digit",year:"2-digit"});
+function horEditorHTML(h,o){
+  h=h&&h.inicio?h:null;const pre=o.pre,at=o.act,ants=h?T.normAnteriores(h.anteriores):[];
+  const modo=h?'<fieldset class="fx-hor-modo"><legend>O que mudou?</legend>'+
+      '<label><input type="radio" name="'+pre+'-modo" value="apartir" checked data-hor-modo="'+pre+'"> A paciente passou para outro dia, hora ou frequência <span class="muted">(as sessões de antes continuam como eram)</span></label>'+
+      '<label><input type="radio" name="'+pre+'-modo" value="corrigir" data-hor-modo="'+pre+'"> Corrigir: o horário estava cadastrado errado desde o começo</label></fieldset>':'';
+  return '<form class="fx-hor" id="'+pre+'-form" data-inicio-atual="'+esc(h?h.inicio:"")+'">'+modo+
+    '<label>Frequência<select id="'+pre+'-freq"><option value="semanal"'+(!h||h.frequencia!=="quinzenal"?" selected":"")+'>Semanal (toda semana)</option><option value="quinzenal"'+(h&&h.frequencia==="quinzenal"?" selected":"")+'>Quinzenal (a cada 2 semanas)</option></select></label>'+
+    '<label><span id="'+pre+'-inicio-lbl">'+(h?"Primeira sessão no horário novo":"Primeira sessão (dá o dia da semana)")+'</span><input type="date" id="'+pre+'-inicio" value=""'+(h?' min="'+T.shiftKey(h.inicio,1)+'"':'')+' required></label>'+
+    '<label>Hora<input type="time" id="'+pre+'-hora" value="'+esc(h?String(h.hora||"").slice(0,5):"")+'"></label>'+
+    '<span class="btns"><button class="btn cx-small" type="submit">Salvar</button><button class="btn ghost cx-small" type="button" '+at+'="hor-cancelar">Cancelar</button>'+
+      (h&&o.tirar?'<button class="btn ghost cx-small" type="button" '+at+'="hor-tirar">Sem horário fixo</button>':'')+'</span>'+
+    (ants.length?'<div class="fx-hor-ant"><span class="eyebrow">Horários anteriores</span><ul>'+ants.map((p,i)=>'<li><span>'+esc(T.horarioTxt(p))+' <span class="muted">· de '+fmtCurta(p.inicio)+' a '+fmtCurta(p.ate)+'</span></span>'+
+      '<button type="button" class="linkish" '+at+'="hor-ant-apagar" data-arg="'+i+'" title="As sessões desse período saem da Agenda">Apagar</button></li>').join("")+'</ul></div>':'')+
+    '<p class="hint">É daqui (e de Agenda → Horários fixos) que vem o "semanal" ou "quinzenal": quem cadastra o horário escolhe. As sessões da Agenda e as mensalidades por sessão seguem este horário'+(h?'; quando ela muda de dia ou de hora, o horário de antes continua valendo até a véspera da primeira sessão no novo. Remarcação de uma sessão só não é aqui: desmarque no calendário e adicione a sessão extra':'')+'.</p>'+
+    (h&&T.horSemHistorico()?'<p class="hint fx-hor-aviso">Para guardar o horário antigo falta atualizar o banco de dados (rode o supabase/schema.sql no Supabase). Até lá, mudar aqui muda também as sessões de antes.</p>':'')+'</form>';
+}
+function horLerForm(pre){
+  const v=id=>(document.getElementById(pre+"-"+id)||{}).value||"",m=document.querySelector('input[name="'+pre+'-modo"]:checked');
+  return {modo:m?m.value:"corrigir",frequencia:v("freq")==="quinzenal"?"quinzenal":"semanal",inicio:v("inicio"),hora:v("hora")||null};
+}
+// grava a mudança; devolve a mensagem para o aviso (ou {erro})
+async function horSalvar(sb,atual,pid,f){
+  const r=T.mudarHorario(atual&&atual.inicio?atual:null,{patient_id:pid,frequencia:f.frequencia,inicio:f.inicio,hora:f.hora},f.modo);
+  if(r.erro)return {erro:r.erro};
+  const {error,semHistorico}=await T.salvarHorario(sb,r.row);
+  if(error)return {erro:"Não consegui salvar. Confira a internet e tente de novo."};
+  const novo=T.horarioTxt(r.row);
+  if(r.guardou&&!semHistorico)return {msg:"Horário novo a partir de "+fmtCurta(r.row.inicio)+": "+novo+". As sessões de antes continuam como eram ("+T.horarioTxt(atual)+")."};
+  if(r.guardou)return {msg:"Horário salvo: "+novo+". O horário antigo não ficou guardado: falta atualizar o banco (rode o supabase/schema.sql)."};
+  return {msg:(atual&&atual.inicio?"Horário corrigido: ":"Horário salvo: ")+novo+"."};
+}
+async function horApagarAnterior(sb,atual,i){
+  const ants=T.normAnteriores(atual.anteriores);if(!ants[i])return {erro:"Esse horário já não está mais aqui."};
+  ants.splice(i,1);
+  const {error}=await T.salvarHorario(sb,{...atual,anteriores:ants});
+  return error?{erro:"Não consegui salvar. Confira a internet e tente de novo."}:{msg:"Horário anterior apagado: as sessões daquele período saíram da Agenda."};
+}
+// trocar entre "a partir de" e "corrigir" muda o rótulo e a data sugerida
+document.addEventListener("change",e=>{
+  const pre=e.target.dataset&&e.target.dataset.horModo;if(!pre)return;
+  const f=document.getElementById(pre+"-form"),inp=document.getElementById(pre+"-inicio"),lbl=document.getElementById(pre+"-inicio-lbl");if(!f||!inp)return;
+  const atual=f.dataset.inicioAtual;
+  if(e.target.value==="corrigir"){inp.value=atual;inp.removeAttribute("min");lbl.textContent="Primeira sessão (dá o dia da semana)";}
+  else{inp.value="";if(atual)inp.min=T.shiftKey(atual,1);lbl.textContent="Primeira sessão no horário novo";}
+});
 function horariosHTML(){
   if(!A.pacientes.length)return '<p class="hint">Nenhuma paciente cadastrada ainda.</p>';
   return sugestoesHTML(sugestoesGoogle())+
-    '<p class="hint">A data da primeira sessão dá o dia da semana e, no quinzenal, de qual semana ela é. Ao preencher, entra como <b>semanal</b>: troque para quinzenal quando for o caso (também dá na ficha dela, em <b>Mudar</b>, ao lado do horário). Salva sozinho. Mudar aqui não altera o que já foi lançado no Financeiro.</p>'+
+    '<p class="hint">A data da primeira sessão dá o dia da semana e, no quinzenal, de qual semana ela é. Ao preencher, entra como <b>semanal</b> e salva sozinho: troque para quinzenal quando for o caso. Depois, <b>Mudar</b> (aqui ou na ficha dela): se a paciente passou para outro dia ou hora, as sessões de antes continuam como eram. Mudar aqui não altera o que já foi lançado no Financeiro.</p>'+
     '<ul class="ag-horarios">'+A.pacientes.map(p=>{
       const h=A.horarios[p.id]||{},semana=h.inicio?SEMANA[T.keyDate(h.inicio).getDay()]:"";
+      if(h.inicio)return '<li'+(A.horEdit===p.id?' class="editando"':'')+'><span class="fin-v-nome" data-pv>'+esc(p.name)+'</span>'+
+        '<span class="ag-hor-txt">'+esc(T.horarioTxt(h))+' <span class="muted">· desde '+fmtCurta(h.inicio)+(T.normAnteriores(h.anteriores).length?' · '+T.normAnteriores(h.anteriores).length+' anterior'+(T.normAnteriores(h.anteriores).length>1?'es':''):'')+'</span></span>'+
+        (A.horEdit===p.id?horEditorHTML(h,{pre:"ag-hor",act:"data-ag",tirar:false})
+          :'<button class="btn ghost cx-small" data-ag="hor-editar" data-arg="'+esc(p.id)+'">Mudar</button><button class="btn ghost cx-small" data-ag="sem-horario" data-arg="'+esc(p.id)+'">Tirar da agenda</button>')+'</li>';
       return '<li><span class="fin-v-nome" data-pv>'+esc(p.name)+'</span>'+
         '<label>Frequência<select data-ag-freq="'+esc(p.id)+'"><option value="semanal"'+(h.frequencia!=="quinzenal"?" selected":"")+'>Semanal</option><option value="quinzenal"'+(h.frequencia==="quinzenal"?" selected":"")+'>Quinzenal</option></select></label>'+
         '<label>Primeira sessão<input type="date" data-ag-inicio="'+esc(p.id)+'" value="'+esc(h.inicio||"")+'"></label>'+
@@ -558,7 +616,13 @@ document.addEventListener("click",async e=>{
     return;
   }
   if(act==="apagar-extra"&&s){A.sel=null;await gravar(A.sb.from("agenda_excecoes").delete().eq("id",s.id),"Sessão extra retirada");return;}
-  if(act==="sem-horario"){await gravar(A.sb.from("agenda_horarios").delete().eq("patient_id",arg),"Horário retirado");return;}
+  if(act==="hor-editar"){A.horEdit=arg;pintar();const el=document.getElementById("ag-hor-freq");if(el)el.focus();return;}
+  if(act==="hor-cancelar"){A.horEdit=null;pintar();return;}
+  if(act==="hor-ant-apagar"&&A.horEdit){
+    if(A.busy)return;A.busy=true;const r=await horApagarAnterior(A.sb,A.horarios[A.horEdit],Number(arg));A.busy=false;
+    T.toast(r.erro||r.msg);if(!r.erro)await carregar();return;
+  }
+  if(act==="sem-horario"){A.horEdit=null;await gravar(A.sb.from("agenda_horarios").delete().eq("patient_id",arg),"Horário retirado");return;}
   if(act==="sug-ok"){
     const lista=sugestoesGoogle().filter(x=>!A.sugFora.has(x.patient_id));if(!lista.length)return;
     const linhas=lista.map(x=>({patient_id:x.patient_id,frequencia:x.frequencia,inicio:x.inicio,hora:x.hora}));
@@ -601,6 +665,11 @@ document.addEventListener("submit",async e=>{
     await gravar(A.sb.from("agenda_bloqueios").insert({...(A.dono?{owner:A.dono}:{}),data:v("ag-bl-data"),hora_ini:ini||null,hora_fim:fim||null,motivo:v("ag-bl-motivo").trim().slice(0,60),semanal:document.getElementById("ag-bl-semanal").checked}),"Horário bloqueado");
     return;
   }
+  if(e.target.id==="ag-hor-form"){
+    e.preventDefault();if(A.busy||!A.horEdit)return;
+    const pid=A.horEdit;A.busy=true;const r=await horSalvar(A.sb,A.horarios[pid],pid,horLerForm("ag-hor"));A.busy=false;
+    T.toast(r.erro||r.msg);if(r.erro)return;A.horEdit=null;await carregar();return;
+  }
   if(e.target.id!=="ag-form-extra")return;
   e.preventDefault();if(A.busy)return;
   const v=id=>document.getElementById(id).value;
@@ -613,14 +682,16 @@ document.addEventListener("change",async e=>{
   const ds=e.target.dataset||{},pid=ds.agFreq||ds.agInicio||ds.agHora;if(!pid)return;
   const li=e.target.closest("li"),inicio=li.querySelector("[data-ag-inicio]").value;
   if(!inicio){if(ds.agInicio&&A.horarios[pid])T.toast("Para tirar da agenda, use o botão ao lado.");return;} // sem a primeira sessão não dá para calcular as datas
-  await gravar(A.sb.from("agenda_horarios").upsert({patient_id:pid,frequencia:li.querySelector("[data-ag-freq]").value,inicio,hora:li.querySelector("[data-ag-hora]").value||null},{onConflict:"patient_id"}));
+  if(A.busy)return;A.busy=true;
+  const r=await horSalvar(A.sb,A.horarios[pid],pid,{modo:"corrigir",frequencia:li.querySelector("[data-ag-freq]").value,inicio,hora:li.querySelector("[data-ag-hora]").value||null});
+  A.busy=false;if(r.erro){T.toast(r.erro);return;}await carregar();
 });
 
 window.TrilhaAgenda={
-  contar,sessoesDoMes,datasFixas,casaPaciente,sessoesEntre,usoPacotes,
+  contar,sessoesDoMes,datasFixas,fixasDoMes,casaPaciente,sessoesEntre,usoPacotes,horEditorHTML,horLerForm,horSalvar,horApagarAnterior,
   html(){return '<div id="ag-root" style="display:flex;flex-direction:column;gap:18px">'+conteudo()+'</div>';},
   // o que já veio do Google fica guardado ao voltar para a tela (Atualizar busca de novo)
-  mount(ctx){A.sb=ctx.sb;A.pacientes=ctx.pacientes;A.sel=null;A.selBloq=null;A.notas={};A.confirmaLink=false;A.equipe=null;
+  mount(ctx){A.sb=ctx.sb;A.pacientes=ctx.pacientes;A.sel=null;A.selBloq=null;A.horEdit=null;A.notas={};A.confirmaLink=false;A.equipe=null;
     A.dono=ctx.dono||null;A.secretaria=!!ctx.secretaria;if(A.secretaria&&(A.aba==="google"||A.aba==="equipe"))A.aba="mes";carregar();}
 };
 })();

@@ -341,6 +341,14 @@ html.painel .fin-legenda i.hach{border-color:var(--accent);background:repeating-
 .fx-hor{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px 14px;padding:14px 16px;border:1px solid var(--line);border-radius:14px;background:var(--surface)}
 .fx-hor label{min-width:160px}
 .fx-hor .hint{flex-basis:100%}
+.fx-hor-modo{flex-basis:100%;border:0;margin:0;padding:0;display:flex;flex-direction:column;gap:6px;min-width:0}
+.fx-hor-modo legend{font-weight:600;font-size:14px;padding:0;margin-bottom:4px}
+.fx-hor-modo label{flex-direction:row;align-items:flex-start;gap:8px;font-weight:400;min-width:0;font-size:14.5px}
+.fx-hor-modo input{width:auto;margin-top:3px;flex:none}
+.fx-hor-ant{flex-basis:100%;display:flex;flex-direction:column;gap:4px}
+.fx-hor-ant ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px;font-size:14px}
+.fx-hor-ant li{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 12px}
+.fx-hor-aviso{background:var(--coral-soft);border-radius:8px;padding:6px 10px;color:var(--ink)}
 
 /* ---------- Cores: fundo ---------- */
 .seg{display:inline-flex;padding:3px;border-radius:12px;background:var(--surface-2);gap:2px;max-width:100%;overflow-x:auto}

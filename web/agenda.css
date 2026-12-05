@@ -18,6 +18,11 @@
 .ag-horarios li{display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px 12px;padding:10px 4px;border-top:1px solid var(--line)}
 .ag-horarios li:first-child{border-top:0}
 .ag-horarios .fin-v-nome{align-self:center}
+.ag-hor-txt{align-self:center;flex:1 1 220px;font-size:14.5px}
+.ag-horarios li.editando{align-items:flex-start}
+.ag-horarios li .fx-hor{flex-basis:100%}
+.ag-horarios .fx-hor label{flex:0 1 190px;min-width:150px;font-size:14px}
+.ag-horarios .fx-hor .fx-hor-modo label{flex:none}
 .ag-horarios label{flex:0 1 150px;min-width:110px;font-size:13px}
 .ag-semana{align-self:center;font-size:13px;min-width:72px}
 /* compromissos do Google: em cinza, só para ver */
