@@ -24,9 +24,11 @@ const RECURSO_INFO={
 };
 const SECTIONS=[...MAIN,...EXTRA];
 
-const ANAMNESE=window.TRILHA_ANAMNESE;
+const ANAMNESE_BASE=window.TRILHA_ANAMNESE;
+// as perguntas do modelo da psicóloga (ferramenta Anamnese), mais as que já têm resposta nesta ficha; "escolher" vira texto
+const anModelo=()=>window.TRILHA_ANAMNESE_MODELO||null;
+const anGrupos=d=>T.anamneseGrupos(ANAMNESE_BASE,anModelo(),d&&d.anamnese).map(([g,fs])=>[g,fs.map(([k,l,t])=>[k,l,t==="uma"||t==="varias"?"short":t])]);
 const CARTAS=window.TRILHA_CARTAS;
-const ANAMNESE_KEYS=ANAMNESE.flatMap(g=>g[1].map(f=>f[0]));
 const PV_KEYS=new Set(["email","nome","telefone","nascimento","cpf","endereco","contato1","contato2"]);
 
 const FASES_VIDA=[
@@ -240,7 +242,7 @@ function planTotals(d){
 }
 function progress(d,k){
   const filled=keys=>keys.filter(x=>str(x)).length;
-  if(k==="anamnese")return filled(ANAMNESE_KEYS.map(x=>d.anamnese[x]))+"/"+ANAMNESE_KEYS.length;
+  if(k==="anamnese"){const ks=anGrupos(d).flatMap(g=>g[1].map(f=>f[0]));return filled(ks.map(x=>d.anamnese[x]))+"/"+ks.length;}
   if(k==="vida"){const n=FASES_VIDA.reduce((s,[f])=>s+d.vida[f].length,0);return n?n+" evento"+(n>1?"s":""):"vazia";}
   if(k==="metas"){const n=d.metas.length,s=d.metas.filter(m=>m.superada).length;return n?n+" meta"+(n>1?"s":"")+(s?" · "+s+" superada"+(s>1?"s":""):""):"vazia";}
   if(k==="valores"){const sc=scoresOf(d.valores.atual);return DOMINIOS.filter(([x])=>sc[x].imp!=null&&sc[x].suc!=null).length+"/10";}
@@ -318,10 +320,10 @@ async function fetchEnvios(pid){
 // campo vazio recebe a resposta dela; campo que já tem texto diferente guarda a dela ao lado para a psicóloga escolher.
 // Pode rodar de novo com o mesmo envio sem estragar nada (se marcar como aplicado falhar).
 function applyEnvios(d,envios){
-  let filled=0,conflicts=0;
+  let filled=0,conflicts=0;const chaves=T.anamneseChaves(ANAMNESE_BASE,anModelo());
   envios.forEach(e=>{
     Object.entries(obj(e.data)).forEach(([k,v])=>{
-      v=str(v);if(!v||!ANAMNESE_KEYS.includes(k))return;
+      v=str(v);if(!v||!chaves.includes(k))return;
       const cur=str(d.anamnese[k]);
       if(!cur){d.anamnese[k]=v;filled++;}
       else if(cur!==v){d.anamnese_paciente[k]={valor:v,em:e.created_at};conflicts++;}
@@ -424,7 +426,8 @@ function anamneseHTML(){
   };
   return (d.anamnese_recebida?'<div class="panel cx-received cx-noprint"><b>Ela preencheu a anamnese pelo link em '+when(d.anamnese_recebida)+'.</b> '+
       (nConf?'As respostas entraram nos campos vazios. <b>'+nConf+(nConf===1?' campo já tinha':' campos já tinham')+' texto seu</b>: escolha abaixo o que fica.':'As respostas entraram nos campos que estavam vazios.')+'</div>':'')+
-    ANAMNESE.map(([g,fields])=>'<div class="panel"><h3>'+g+'</h3><div class="cx-grid">'+fields.map(([k,l,t])=>{
+    '<p class="hint cx-noprint">As perguntas são as do seu modelo, o mesmo do link que a paciente preenche. Para mudar: <button class="linkish" data-act="anamnese">Anamnese</button>, no menu.</p>'+
+    anGrupos(d).filter(([,fs])=>fs.length).map(([g,fields])=>'<div class="panel"><h3>'+esc(g)+'</h3><div class="cx-grid">'+fields.map(([k,l,t])=>{
     const path="anamnese."+k;let html;
     if(t){
       const a=k==="nascimento"?age(d.anamnese.nascimento):null;
@@ -763,7 +766,7 @@ function iaData(d,withHyp){
   const a=age(d.anamnese.nascimento);
   sec("Dados gerais",[a!=null?"- Idade: "+a+" anos":null,...[["pronome","Pronome"],["genero","Identidade de gênero"],["orientacao","Orientação sexual"],
     ["escolaridade","Escolaridade"],["profissao","Profissão"],["religiao","Religião"],["reside","Com quem reside"]].map(([k,l])=>item(l,d.anamnese[k]))]);
-  ANAMNESE.slice(1).forEach(([g,fields])=>sec("Anamnese — "+g,fields.map(([k,l])=>item(l,d.anamnese[k]))));
+  anGrupos(d).slice(1).forEach(([g,fields])=>sec("Anamnese — "+g,fields.map(([k,l])=>item(l,d.anamnese[k]))));
   sec("Linha da vida",[...FASES_VIDA.flatMap(([k,nome])=>d.vida[k].filter(e=>str(e.evento)||str(e.impacto)).map(e=>
       "- "+nome+" · "+((TIPOS_VIDA.find(t=>t[0]===e.tipo)||TIPOS_VIDA[0])[1])+(str(e.idade)?" · "+one(e.idade):"")+": "+one(e.evento)+(str(e.impacto)?" — Impacto: "+one(e.impacto):""))),
     item("História de vida (relato livre)",d.vida.historia)]);
@@ -1024,7 +1027,7 @@ function prAnamneseTexto(d){
   const a=age(d.anamnese.nascimento),out=[];
   if(a!=null)out.push("- Idade: "+a+" anos");
   [["escolaridade","Escolaridade"],["profissao","Profissão"],["reside","Com quem reside"]].forEach(([k,l])=>{if(str(d.anamnese[k]))out.push("- "+l+": "+one(d.anamnese[k]));});
-  ANAMNESE.slice(1).forEach(([,fields])=>fields.forEach(([k,l])=>{if(str(d.anamnese[k]))out.push("- "+l.replace(/\?$/,"")+": "+one(d.anamnese[k]));}));
+  anGrupos(d).slice(1).forEach(([,fields])=>fields.forEach(([k,l])=>{if(str(d.anamnese[k]))out.push("- "+l.replace(/\?$/,"")+": "+one(d.anamnese[k]));}));
   return out.join("\n");
 }
 // ficha de continuidade: os prontuários das últimas sessões antes desta, só como contexto
@@ -1224,7 +1227,7 @@ const sdVazio='<p class="sd-vazio">Nada preenchido.</p>';
 const sdTexto=v=>'<div class="sd-txt">'+esc(str(v))+'</div>';
 function anamnesePrintHTML(){
   const d=D();
-  const grupos=ANAMNESE.map(([g,campos])=>{
+  const grupos=anGrupos(d).map(([g,campos])=>{
     const cheios=campos.filter(([k])=>str(d.anamnese[k]));if(!cheios.length)return "";
     const val=(k,t)=>t==="date"&&str(d.anamnese[k])?fmtDate(str(d.anamnese[k])):str(d.anamnese[k]);
     return '<section class="sd-grupo"><h2>'+esc(g)+'</h2><dl class="sd-campos">'+cheios.map(([k,l,t])=>'<div class="'+(t?"":"sd-largo")+'"><dt>'+esc(l)+'</dt><dd>'+esc(val(k,t))+'</dd></div>').join("")+'</dl></section>';

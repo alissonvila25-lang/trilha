@@ -354,3 +354,22 @@ html.painel .fin-legenda i.hach{border-color:var(--accent);background:repeating-
 .seg{display:inline-flex;padding:3px;border-radius:12px;background:var(--surface-2);gap:2px;max-width:100%;overflow-x:auto}
 .seg button{border:0;background:none;padding:7px 14px;border-radius:9px;font-size:14px;font-weight:500;color:var(--muted);white-space:nowrap}
 .seg button[aria-pressed="true"]{background:var(--surface);color:var(--ink);box-shadow:0 1px 3px color-mix(in srgb,#000 14%,transparent)}
+
+/* Anamnese: o modelo de cada psicóloga (anamnese-modelo.js) */
+.anm{display:flex;flex-direction:column;gap:16px}
+.anm-topo{align-items:center}
+.anm-st{font-size:13.5px;color:var(--muted);margin-left:auto}
+.anm-st.erro{color:var(--ink);background:var(--coral-soft);border-radius:8px;padding:4px 10px}
+.anm-lista{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
+.anm-q{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 14px;padding:10px 0;border-top:1px solid var(--line)}
+.anm-q:first-child{border-top:0}
+.anm-l{flex:1 1 320px;font-size:15px;line-height:1.4}
+.anm-l .tag{margin-left:6px;vertical-align:1px}
+.anm-q.oculta .anm-l{color:var(--muted);text-decoration:line-through;text-decoration-color:color-mix(in srgb,var(--muted) 50%,transparent)}
+.anm-q.minha .anm-l .tag{background:var(--accent-soft);color:var(--ink)}
+.anm-b{display:flex;gap:6px;flex-wrap:wrap}
+.anm-nota{font-size:13px}
+.anm-nova{margin-top:10px;font-size:14.5px}
+.anm-editando{display:block}
+.anm-form{display:flex;flex-direction:column;gap:12px;margin-top:10px;padding:14px 16px;border:1px solid var(--line);border-radius:14px;background:var(--surface)}
+.anm-form h4{margin:0}

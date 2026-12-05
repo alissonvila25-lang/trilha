@@ -128,11 +128,11 @@ async function addActivities(names){
 
 /* ---------- telas ---------- */
 // telas gerais, fora de uma paciente
-const FERRAMENTAS=[["lib","Biblioteca"],["consulta","Consulta clínica"],["criar","Criar com IA"],["agenda","Agenda"],["fin","Financeiro"],["aniv","Aniversários"],["cores","Cores"]];
+const FERRAMENTAS=[["lib","Biblioteca"],["consulta","Consulta clínica"],["criar","Criar com IA"],["agenda","Agenda"],["fin","Financeiro"],["anamnese","Anamnese"],["aniv","Aniversários"],["cores","Cores"]];
 // o cabeçalho das ferramentas (frase curta e título grande); Hoje, Agenda e Financeiro têm o próprio
 const CAB_FERR={lib:["Seus materiais, fora das pacientes","Biblioteca"],consulta:["Pergunte sobre técnicas, manuais e estudos. Sem dados de paciente.","Consulta clínica"],
-  criar:["Materiais para as sessões e conteúdo para o Instagram","Criar com IA"],aniv:["Pela data de nascimento da anamnese","Aniversários"],cores:["O app das pacientes segue a mesma cor","Cores"]};
-const telaDe=k=>k==="hoje"?window.TrilhaHoje:k==="lib"?window.TrilhaLibrary:k==="consulta"?window.TrilhaConsulta:k==="cores"?CORES:k==="aniv"?window.TrilhaAniversarios:k==="fin"?window.TrilhaFinanceiro:k==="agenda"?window.TrilhaAgenda:window.TrilhaCriar;
+  criar:["Materiais para as sessões e conteúdo para o Instagram","Criar com IA"],aniv:["Pela data de nascimento da anamnese","Aniversários"],anamnese:["As perguntas que a paciente responde pelo link","Anamnese"],cores:["O app das pacientes segue a mesma cor","Cores"]};
+const telaDe=k=>k==="hoje"?window.TrilhaHoje:k==="lib"?window.TrilhaLibrary:k==="consulta"?window.TrilhaConsulta:k==="cores"?CORES:k==="anamnese"?window.TrilhaAnamneseModelo:k==="aniv"?window.TrilhaAniversarios:k==="fin"?window.TrilhaFinanceiro:k==="agenda"?window.TrilhaAgenda:window.TrilhaCriar;
 // Cores: escolhe a paleta do painel e do app das pacientes; cada cartão é uma miniatura com as cores dele
 const CORES={
   html(){
@@ -169,6 +169,7 @@ const ICON_PATH={
   novo:'<circle cx="10" cy="8" r="3.2"/><path d="M4 19c.6-3.3 3-5 6-5 1.4 0 2.7.4 3.7 1.1"/><path d="M18 13v6M15 16h6"/>',
   editar:'<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>',
   arquivo:'<rect x="3" y="4" width="18" height="5" rx="1.5"/><path d="M5 9v10h14V9M10 13h4"/>',
+  prancheta:'<rect x="5" y="4.5" width="14" height="16.5" rx="2"/><path d="M9 4.5V3h6v1.5M8.5 10h7M8.5 13.5h7M8.5 17h4"/>',
   lib:'<path d="M5 4h4v16H5zM10 4h4v16h-4z"/><path d="M15.5 4.8l3.8-1 3.7 15.5-3.8 1z" transform="translate(-1.5 .500)"/>',
   consulta:'<path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12h5"/>',
   criar:'<path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M18.5 15l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z"/>',
@@ -182,7 +183,7 @@ const ICON_PATH={
   olhoFechado:'<path d="M3 3l18 18"/><path d="M10.6 5.1A10 10 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-3.1 4M6.6 6.6C3.7 8.4 2 12 2 12s3.6 7 10 7a9.7 9.7 0 0 0 5.4-1.6"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/>'
 };
 const icon=k=>'<svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'+ICON_PATH[k]+'</svg>';
-const FER_ICON={lib:"lib",consulta:"consulta",criar:"criar",agenda:"agenda",fin:"cifrao",aniv:"bolo",cores:"cores"};
+const FER_ICON={lib:"lib",consulta:"consulta",criar:"criar",agenda:"agenda",fin:"cifrao",aniv:"bolo",cores:"cores",anamnese:"prancheta"};
 /* Menu: no computador, a barra lateral com os nomes; no celular, as abas de baixo (Pacientes, Agenda, Financeiro) e
    "Mais", que abre o menu inteiro por baixo. Olhinho e fundo claro/escuro ficam no pé do menu (e na barra de cima do celular). */
 const MENU_KEY="organizer-menu-recolhido";
@@ -221,7 +222,7 @@ function renderRail(p,nArq){
     it("hoje","hoje","Hoje",S.lib==="hoje")+
     it("home","pacientes","Pacientes",!S.lib)+
     ferr("agenda")+ferr("fin")+'<span class="rail-sep" aria-hidden="true"></span>'+
-    ["lib","consulta","criar","aniv","cores"].map(ferr).join("")+
+    ["lib","consulta","criar","anamnese","aniv","cores"].map(ferr).join("")+
     '<span class="rail-fim"></span>'+cotaHTML()+'<div class="rail-pe">'+peHTML()+it("refresh","atualizar","Atualizar")+it("logout","sair","Sair").replace('class="rail-btn"','class="rail-btn rail-sair"')+'</div>';
   nav.classList.toggle("aberta",S.railOpen);
   document.body.classList.toggle("rail-aberta",S.railOpen);
@@ -1038,7 +1039,7 @@ document.addEventListener("submit",async e=>{
     const name=document.getElementById("new-name").value.trim();if(!name)return;
     const np=document.getElementById("new-phone"),tel=np?normPhone(np.value):"";
     if(tel===null){T.toast(PHONE_ERR);np.focus();return;}
-    const config={...(document.getElementById("new-template").checked?JSON.parse(JSON.stringify(T.DEFAULT_CONFIG)):T.EMPTY_CONFIG),tema:S.tema};
+    const config={...(document.getElementById("new-template").checked?JSON.parse(JSON.stringify(T.DEFAULT_CONFIG)):T.EMPTY_CONFIG),tema:S.tema,...(window.TRILHA_ANAMNESE_MODELO?{anamnese:window.TRILHA_ANAMNESE_MODELO}:{})};
     S.busy=true;
     const {data,error}=await sb.from("patients").insert({name,config,...(tel?{telefone:tel}:{})}).select("id").single();
     S.busy=false;
@@ -1056,7 +1057,7 @@ document.addEventListener("visibilitychange",()=>{
 async function showMain(){
   document.getElementById("login").hidden=true;
   document.getElementById("main").hidden=false;
-  try{const {data}=await sb.auth.getUser();const md=data&&data.user&&data.user.user_metadata||{};S.tema=T.aplicarTema(md.tema);
+  try{const {data}=await sb.auth.getUser();const md=data&&data.user&&data.user.user_metadata||{};S.tema=T.aplicarTema(md.tema);window.TRILHA_ANAMNESE_MODELO=T.normAnamneseModelo(md.anamnese);
     S.arq=new Set(Array.isArray(md.arquivados)?md.arquivados.map(String):[]);}catch(_){}
   document.getElementById("rail").hidden=false;document.getElementById("abas").hidden=false;document.getElementById("pv-toggle").hidden=false;document.getElementById("fundo-toggle").hidden=false;
   document.body.classList.add("com-rail");document.body.classList.toggle("menu-recolhido",menuRecolhido());setPrivado(privado());marcarFundo();

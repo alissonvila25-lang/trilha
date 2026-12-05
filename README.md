@@ -193,6 +193,14 @@ alternativa/backup; não é o endereço usado no dia a dia.
   errado desde o começo). Agenda, Hoje, contas do Financeiro e pacotes calculam cada mês com o horário que valia; o feed do
   Google vira uma série por horário (a antiga com UNTIL). Apagar um horário anterior tira as sessões daquele período. Quem
   não tem horário continua com os campos que salvam sozinhos. Banco sem a coluna: funciona como antes e o editor avisa.
+- **Anamnese de cada psicóloga** (ferramenta *Anamnese* no menu, anamnese-modelo.js): esconde as perguntas padrão que não
+  usa e cria as dela (texto longo/curto, data, escolher uma, marcar várias) em temas que existem ou novos (entram antes de
+  "Futuro"); editar, tirar (fica em "Perguntas que você tirou", com *Voltar a usar*). Salva sozinho em user_metadata.anamnese
+  e em config.anamnese de cada paciente (paciente nova já nasce com ele); limite de 80 perguntas no link (o que
+  patient_send_anamnese aceita). *Ver como a paciente vê* abre anamnese.html?previa=1 (modelo guardado no navegador, sem
+  enviar). O link mostra um tema por vez ("Parte 2 de 6", barra, Voltar/Continuar; abre em "Continuar de onde parei");
+  "marcar várias" chega como "a; b". Na ficha, as perguntas do modelo, mais qualquer pergunta que já tenha resposta
+  (escondida ou tirada depois): nada some. Sem mudança no banco.
 - **Olhinho**: esconde também o valor a receber em *Pede sua atenção* (Hoje) e os valores do balão do gráfico do ano.
 - **Ícone da aba do painel**: a marca do menu (quadrado com a barrinha), na cor da paleta escolhida (icons/marca.svg de reserva).
 - **Pacientes** (etapa 2a): a lista (busca pelo nome, sem acento; filtro Todas/Semanais/Quinzenais/

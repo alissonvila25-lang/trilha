@@ -16,7 +16,19 @@
 .an-form label{display:flex;flex-direction:column;gap:6px;font-weight:600;font-size:15px}
 .an-form textarea{min-height:76px;resize:vertical}
 .an-fields{display:flex;flex-direction:column;gap:14px}
-.an-send{position:sticky;bottom:12px}
+.an-nav{position:sticky;bottom:12px;display:flex;gap:10px}
+.an-nav .btn{flex:1}
+.an-nav .btn.ghost{flex:0 0 auto;background:var(--surface,#fff)}
+.an-passo{display:flex;flex-direction:column;gap:6px;font-size:14px;font-weight:600;color:var(--muted)}
+.an-barra{display:block;height:6px;border-radius:99px;background:color-mix(in srgb,var(--ink) 10%,transparent);overflow:hidden}
+.an-barra i{display:block;height:100%;background:var(--accent);border-radius:99px;transition:width .3s}
+.an-campo{border:0;margin:0;padding:0;min-width:0;display:flex;flex-direction:column;gap:8px}
+.an-campo legend{font-weight:600;font-size:15px;padding:0;margin-bottom:8px}
+.an-opcoes{display:flex;flex-direction:column;gap:6px}
+.an-form label.an-op{flex-direction:row;align-items:center;gap:10px;font-weight:400;padding:8px 10px;border:1px solid color-mix(in srgb,var(--ink) 12%,transparent);border-radius:10px;cursor:pointer}
+.an-op input{width:auto;margin:0;flex:none}
+.an-previa{margin:0;padding:8px 12px;border-radius:10px;background:color-mix(in srgb,var(--accent) 14%,transparent);font-size:14px}
+@media (prefers-reduced-motion:reduce){.an-barra i{transition:none}}
 </style>
 </head>
 <body>

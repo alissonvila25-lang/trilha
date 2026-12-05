@@ -155,7 +155,8 @@ function normConfig(c){
     ...(normEscalas(c.escalas).length?{escalas:normEscalas(c.escalas)}:{}),
     ...(normExercicios(c.exercicios).length?{exercicios:normExercicios(c.exercicios)}:{}),
     ...(normMateriais(c.materiais).length?{materiais:normMateriais(c.materiais)}:{}),
-    ...(normModeloApp(c.modelo)?{modelo:normModeloApp(c.modelo)}:{})
+    ...(normModeloApp(c.modelo)?{modelo:normModeloApp(c.modelo)}:{}),
+    ...(normAnamneseModelo(c.anamnese)?{anamnese:normAnamneseModelo(c.anamnese)}:{})
   };
 }
 /* Atividades e Reforçadores aparecem no app dela? Vale o que a psicóloga escolheu. Sem escolha: sim, a não ser que ela tenha
@@ -703,12 +704,47 @@ const periodosHorario=h=>!h?[]:[...normAnteriores(h.anteriores),...(h.inicio?[{i
 const SEMANA_PL=["domingos","segundas","terças","quartas","quintas","sextas","sábados"];
 const horarioTxt=p=>SEMANA_PL[keyDate(p.inicio).getDay()]+(p.hora?", "+horaCurta(p.hora):"")+" · "+(p.frequencia||"semanal");
 
+/* ---------- anamnese de cada psicóloga ----------
+   As perguntas padrão ficam em anamnese-campos.js; cada psicóloga esconde as que não usa e acrescenta as dela (em temas
+   que já existem ou novos). Modelo: {ocultas: [chaves padrão escondidas], extras: [{k:"x_…", g: tema, l: pergunta,
+   t: longo|curto|data|uma|varias, o: [opções], fora: true se ela tirou}]}. Fica na conta dela e vai na config de cada
+   paciente (o link da anamnese lê de lá). Pergunta tirada não se apaga: a resposta que já existe continua na ficha. */
+const AN_TIPOS=[["longo","Texto longo"],["curto","Texto curto"],["data","Data"],["uma","Escolher uma opção"],["varias","Marcar várias opções"]];
+function normAnamneseModelo(x){
+  if(!x||typeof x!=="object")return null;
+  const t=(v,n)=>String(v==null?"":v).trim().slice(0,n),vistos=new Set();
+  const ocultas=[...new Set((Array.isArray(x.ocultas)?x.ocultas:[]).map(k=>t(k,40)).filter(k=>/^[a-z0-9_]{1,40}$/.test(k)))].slice(0,80);
+  const extras=(Array.isArray(x.extras)?x.extras:[]).filter(e=>e&&/^x_[a-z0-9]{3,20}$/.test(String(e.k))&&!vistos.has(e.k)&&vistos.add(e.k)).map(e=>{
+    const tp=AN_TIPOS.some(([k])=>k===e.t)?e.t:"longo";
+    const o=tp==="uma"||tp==="varias"?[...new Set((Array.isArray(e.o)?e.o:[]).map(v=>t(v,80)).filter(Boolean))].slice(0,20):[];
+    return {k:e.k,g:t(e.g,60)||"Outras perguntas",l:t(e.l,300),t:tp,...(o.length?{o}:{}),...(e.fora===true?{fora:true}:{})};
+  }).filter(e=>e.l).slice(0,60);
+  return ocultas.length||extras.length?{ocultas,extras}:null;
+}
+/* Os temas da anamnese, no formato das padrão: [[tema, [[chave, pergunta, tipo, opções]]]]. tipo: "" texto longo, "short",
+   "date", "email", "uma", "varias". Temas novos entram antes do último padrão (o de fechamento). Com "respostas",
+   também o que já tem resposta (escondida ou tirada depois): na ficha nada some. Tema sem pergunta fica, vazio. */
+function anamneseGrupos(Q,modelo,respostas){
+  const m=normAnamneseModelo(modelo)||{ocultas:[],extras:[]},oc=new Set(m.ocultas);
+  const tem=k=>!!respostas&&String(respostas[k]==null?"":respostas[k]).trim()!=="";
+  const tipo=t=>t==="curto"?"short":t==="data"?"date":t==="longo"?"":t;
+  const grupos=(Q||[]).map(([g,fs])=>[g,fs.filter(([k])=>!oc.has(k)||tem(k)).map(f=>f.slice())]),novos=[];
+  m.extras.filter(e=>!e.fora||tem(e.k)).forEach(e=>{
+    let gr=grupos.find(([g])=>g===e.g)||novos.find(([g])=>g===e.g);
+    if(!gr){gr=[e.g,[]];novos.push(gr);}
+    gr[1].push([e.k,e.l,tipo(e.t),e.o||[]]);
+  });
+  return grupos.length?[...grupos.slice(0,-1),...novos,grupos[grupos.length-1]]:novos;
+}
+// todas as chaves que podem chegar pelo link (padrão e as dela, mesmo tiradas)
+const anamneseChaves=(Q,modelo)=>[...(Q||[]).flatMap(g=>g[1].map(f=>f[0])),...((normAnamneseModelo(modelo)||{extras:[]}).extras.map(e=>e.k))];
+
 // olhinho do painel fechado (para gravar a tela): nomes de pacientes viram asteriscos
 const pv=s=>document.documentElement.classList.contains("privado")?"******":s;
 window.Trilha={temTrilha,pv,CELEB_LABEL,EMPTY_CONFIG,TEMAS,aplicarTema,temaValido,DEFAULT_CONFIG,REALIDADE_SCALE,todayKey,shiftKey,keyDate,dayLabel,normConfig,byPoints,bySuds,dayPoints,rawPoints,totalPoints,
   nearWindow,sortedRewards,rewardStatus,rewardCycle,nextUp,nearest,pickStyle,esc,sudsChip,sudsClass,realidadeShort,realidadeHistory,
   weekStart,periodRange,periodStats,comparePeriods,HUMOR,EMOCOES,normHumor,humorLabel,humorClass,humorFace,normNome,casaNome,
-  lerHorarios,salvarHorario,mudarHorario,periodosHorario,normAnteriores,mesmoHorario,horarioTxt,horSemHistorico:()=>semHistorico,
+  AN_TIPOS,normAnamneseModelo,anamneseGrupos,anamneseChaves,lerHorarios,salvarHorario,mudarHorario,periodosHorario,normAnteriores,mesmoHorario,horarioTxt,horSemHistorico:()=>semHistorico,
   ESCALAS,temEscala,normEscalas,ESCALA_CADA,escalaCadaTxt,escalaProxima,escalaPendente,respostasValidas,pontuarEscala,alertaEscala,EXERCICIOS,temExercicio,normExercicios,normRegistro,valorCampo,
   normMateriais,MODELO_CAMPOS,normModeloApp,
   MASCOTE_CORES,MASCOTE_FASES,MASCOTE_FRASES,mascoteDias,mascoteEstado,mascoteCor,mascoteSVG,
