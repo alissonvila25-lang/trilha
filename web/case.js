@@ -7,7 +7,7 @@ const T=window.Trilha,esc=T.esc;
 
 // em cima, o que ela usa em todo caso; ao lado, recursos que entram só quando fazem sentido
 const MAIN=[["anamnese","Anamnese"],["metas","Metas (LDM)"],["formulacao","Formulação"],["conceit","Conceitualização"],["plano","Plano de tratamento"],["prontuario","Prontuário"],["notas","Notas de sessão"],["supervisao","Supervisões"]];
-const EXTRA=[["ativacao","Ativação comportamental"],["humor","Diário do humor"],["escalas","Escalas"],["exercicios","Exercícios e materiais"],["modelo","Modelo cognitivo"],["tarefa","Tarefa gradativa"],["vida","Linha da vida"],["valores","Valores"],["distorcoes","Distorções"],["cartas","Cartas de intimidade"],["ia","Apoio da IA"]];
+const EXTRA=[["ativacao","Ativação comportamental"],["humor","Diário do humor"],["escalas","Escalas"],["exercicios","Exercícios e materiais"],["modelo","Modelo cognitivo"],["tarefa","Tarefa gradativa"],["vida","Linha da vida"],["valores","Valores"],["roda","Roda da vida"],["ciclo","Ciclo de manutenção"],["distorcoes","Distorções"],["cartas","Cartas de intimidade"],["ia","Apoio da IA"]];
 // a "pasta" de recursos: ela escolhe quais aparecem para cada paciente (case_notes.recursos)
 const RECURSO_INFO={
   ativacao:"Atividades com pontos e reforçadores no app dela, com a avaliação de Realidade e a evolução.",
@@ -18,6 +18,8 @@ const RECURSO_INFO={
   tarefa:"Escada de exposição gradual, do degrau mais fácil ao mais difícil.",
   vida:"Eventos marcantes da infância, adolescência e vida adulta.",
   valores:"Questionário de valores (VLQ): importância e sucesso em dez áreas da vida, com o radar.",
+  roda:"Roda da vida: satisfação de 0 a 10 em cada área (as áreas você ajusta), onde ela quer chegar e a comparação com as rodas anteriores. Imprime em branco para ela preencher.",
+  ciclo:"Ciclo de manutenção: gatilho, pensamentos, emoções e corpo, comportamentos e consequências que mantêm o problema, e onde quebrar o ciclo.",
   distorcoes:"As distorções cognitivas mais presentes, com exemplos.",
   cartas:"Cartas de intimidade para casais, em fases, que você libera no app.",
   ia:"Uma segunda leitura do caso pela IA, com os nomes trocados antes de enviar."
@@ -126,7 +128,7 @@ const lines=s=>str(s).split(/\r?\n/).map(x=>x.replace(/^\s*(?:[-•*]|\d+[.)])\s
 function blank(){
   return {v:1,anamnese:{},vida:{infancia:[],adolescencia:[],adulta:[],historia:""},metas:[],valores:{atual:{},medicoes:[]},
     distorcoes:{},conceit:{situacoes:[{},{},{}]},formulacao:{},ia:{},prontuario:{sessoes:[]},anamnese_paciente:{},anamnese_recebida:null,
-    tarefa:{titulo:"",degraus:[]},notas:{itens:[]},supervisao:{itens:[]},modelo:{itens:[]},recursos:null,nomes:[],nao_nomes:[],
+    tarefa:{titulo:"",degraus:[]},notas:{itens:[]},supervisao:{itens:[]},modelo:{itens:[]},roda:{areas:[],medicoes:[]},ciclo:{itens:[]},recursos:null,nomes:[],nao_nomes:[],
     cartas:{fase:"f1",feitas:{},ocultas:[],editadas:{},proprias:[]},
     plano:{fases:[["f1","Fase inicial"],["f2","Fase intermediária"],["f3","Fase final"]].map(([id,nome])=>({id,nome,porque:"",itens:[]})),sugestoes:[]}};
 }
@@ -155,6 +157,10 @@ function normalize(raw){
   b.notas={itens:arr(obj(d.notas).itens).map(obj).map(n=>({...n,sugestoes:arr(n.sugestoes).map(obj)}))};
   b.supervisao={itens:arr(obj(d.supervisao).itens).map(obj).map(x=>x.id?x:{...x,id:uid("sv")})};
   b.modelo={itens:arr(obj(d.modelo).itens).map(obj).map(x=>x.id?x:{...x,id:uid("mc")})};
+  // Roda da vida: sem áreas ainda, as sugeridas (ela renomeia, tira e põe outras)
+  const rd=obj(d.roda);b.roda={areas:arr(rd.areas).map(obj).map(a=>a.id?a:{...a,id:uid("ra")}),medicoes:arr(rd.medicoes).map(obj)};
+  if(!b.roda.areas.length)b.roda.areas=RODA_AREAS.map(nome=>({id:uid("ra"),nome,nota:null,meta:null,texto:""}));
+  b.ciclo={itens:arr(obj(d.ciclo).itens).map(obj).map(x=>x.id?x:{...x,id:uid("ci")})};
   // null = ela ainda não escolheu: aparecem os recursos que já têm algo para esta paciente
   b.recursos=Array.isArray(d.recursos)?[...new Set(d.recursos.map(str).filter(k=>EXTRA.some(([x])=>x===k)))]:null;
   b.anamnese_paciente=obj(d.anamnese_paciente);b.anamnese_recebida=d.anamnese_recebida||null;
@@ -254,6 +260,8 @@ function progress(d,k){
   if(k==="notas"){const n=d.notas.itens.length;return n?n+" nota"+(n>1?"s":""):"nenhuma nota";}
   if(k==="supervisao"){const n=d.supervisao.itens.length;return n?n+(n>1?" supervisões":" supervisão"):"nenhuma";}
   if(k==="modelo"){const n=d.modelo.itens.length;return n?n+(n>1?" exemplos":" exemplo"):"vazio";}
+  if(k==="roda"){const n=d.roda.areas.filter(a=>num(a.nota)!=null).length;return n+"/"+d.roda.areas.length;}
+  if(k==="ciclo"){const n=d.ciclo.itens.length;return n?n+(n>1?" ciclos":" ciclo"):"vazio";}
   if(k==="exercicios"){const n=exLiberados().length+matLiberados().length;return n?n+(n>1?" liberados":" liberado"):"";}
   if(k==="escalas"){const e=C.esc[C.pid],n=e&&e.rows?e.rows.length:0,ped=esPedidas().length;return n?n+(n>1?" respostas":" resposta"):ped?"pedida no app":"";}
   if(k==="tarefa"){const g=d.tarefa.degraus.filter(x=>str(x.texto)),f=g.filter(x=>x.feito).length;return g.length?g.length+" degrau"+(g.length>1?"s":"")+(f?" · "+f+" feito"+(f>1?"s":""):""):"vazia";}
@@ -472,7 +480,10 @@ function metasHTML(){
         '<button class="icon-btn" data-cx="meta-move" data-arg="'+i+'" data-dir="1" aria-label="Descer na prioridade" title="Descer na prioridade"'+(i<last?"":" disabled")+'>↓</button></span>'+
         (compact?'<button class="icon-btn cx-noprint" data-cx="meta-open" data-arg="'+esc(m.id)+'" aria-expanded="'+open+'" aria-label="'+(open?"Recolher":"Abrir")+' esta meta">'+(open?"▾":"▸")+'</button>':'')+
         delBtn(p,"Apagar meta")+'</div>'+
-        (open?'<div class="cx-grid">'+field("Meta",ta(p+".meta","Se isso não fosse uma dificuldade, como estaria?"))+field("Submetas",ta(p+".submetas","O que você acredita que precisaria fazer para alcançar essa meta?",3))+
+        (open?'<div class="cx-meta-prog">'+field("Prazo",inp(p+".prazo","date",""," aria-label=\"Prazo da meta\""),"cx-inline")+
+            '<label class="cx-field cx-inline"><span>Andamento</span><select data-cp="'+p+'.andamento" data-num aria-label="Andamento da meta, de 0 a 10">'+[["","—"],...[0,1,2,3,4,5,6,7,8,9,10].map(n=>[n,n+"/10"])].map(([v,l])=>'<option value="'+v+'"'+(num(m.andamento)===(v===""?null:v)?" selected":"")+'>'+l+'</option>').join("")+'</select></label>'+
+            (num(m.andamento)!=null?'<span class="cx-andamento" aria-hidden="true"><i style="width:'+num(m.andamento)*10+'%"></i></span>':'')+'</div>'+
+          '<div class="cx-grid">'+field("Meta",ta(p+".meta","Se isso não fosse uma dificuldade, como estaria?"))+field("Submetas",ta(p+".submetas","O que você acredita que precisaria fazer para alcançar essa meta?",3))+
           field("Estratégias de enfrentamento",ta(p+".manutencao","Hoje, como lida com esse problema?"))+field("Obstáculos",ta(p+".obstaculos","O que te impede de realizar essa meta?"))+'</div>'+
           '<div class="btns cx-noprint"><button class="btn ghost cx-small" data-cx="to-trilha" data-arg="'+i+'">→ Levar submetas para o app dela</button></div>':'')+'</div>';
     }).join("")+
@@ -771,11 +782,14 @@ function iaData(d,withHyp){
       "- "+nome+" · "+((TIPOS_VIDA.find(t=>t[0]===e.tipo)||TIPOS_VIDA[0])[1])+(str(e.idade)?" · "+one(e.idade):"")+": "+one(e.evento)+(str(e.impacto)?" — Impacto: "+one(e.impacto):""))),
     item("História de vida (relato livre)",d.vida.historia)]);
   sec("Lista de metas (LDM), em ordem de prioridade",d.metas.filter(m=>hasContent(m)).map((m,i)=>"- Meta "+(i+1)+(m.superada?" (dificuldade já superada)":"")+": "+[["dificuldade","Dificuldade"],["meta","Meta"],["submetas","Submetas"],
-    ["manutencao","Estratégias de enfrentamento"],["obstaculos","Obstáculos"]].filter(([k])=>str(m[k])).map(([k,l])=>l+": "+one(m[k])).join("; ")));
+    ["manutencao","Estratégias de enfrentamento"],["obstaculos","Obstáculos"],["prazo","Prazo"]].filter(([k])=>str(m[k])).map(([k,l])=>l+": "+one(m[k])).join("; ")+(num(m.andamento)!=null?"; Andamento: "+num(m.andamento)+"/10":"")));
   const sc=scoresOf(d.valores.atual),comp=vlq(sc);
   sec("Valores (Valued Living Questionnaire, notas de 1 a 10)",[...DOMINIOS.filter(([k])=>sc[k].imp!=null||sc[k].suc!=null||str(obj(d.valores.atual[k]).texto)).map(([k,l])=>
       "- "+l+": importância "+(sc[k].imp==null?"—":sc[k].imp)+", sucesso "+(sc[k].suc==null?"—":sc[k].suc)+(str(obj(d.valores.atual[k]).texto)?" — "+one(obj(d.valores.atual[k]).texto):"")),
     comp?"- Escore composto: "+comp.score+"/100 ("+comp.n+" de 10 áreas)":null]);
+  sec("Roda da vida (satisfação de 0 a 10; entre parênteses, onde quer chegar)",d.roda.areas.filter(a=>num(a.nota)!=null||str(a.texto)).map(a=>
+    "- "+one(a.nome)+": "+(num(a.nota)==null?"—":num(a.nota))+(num(a.meta)!=null?" ("+num(a.meta)+")":"")+(str(a.texto)?" — "+one(a.texto):"")));
+  sec("Ciclos de manutenção",d.ciclo.itens.filter(x=>hasContent(x)).map(x=>"- "+(str(x.titulo)?one(x.titulo)+": ":"")+CICLO_CAMPOS.filter(([k])=>str(x[k])).map(([k,l])=>l+": "+one(x[k])).join("; ")));
   sec("Distorções cognitivas identificadas",markedDistortions(d).map(x=>"- "+x.name+(str(obj(d.distorcoes[x.id]).exemplos)?": "+one(obj(d.distorcoes[x.id]).exemplos):"")));
   sec("Conceitualização cognitiva (modelo de Beck)",[...CONCEIT_TOPO.map(([k,l])=>item(l,d.conceit[k])),
     ...d.conceit.situacoes.flatMap((s,i)=>hasContent(s)?["- Situação "+(i+1)+": "+SITUACAO_CAMPOS.filter(([k])=>str(s[k])).map(([k,l])=>(k==="situacao"?"":l+": ")+one(s[k])).join("; ")]:[])]);
@@ -1248,7 +1262,7 @@ function metasPrintHTML(){
   const d=D(),campo=(l,v)=>'<div><dt>'+l+'</dt><dd>'+(str(v)?esc(str(v)):'—')+'</dd></div>';
   const metas=d.metas.filter(m=>str(m.dificuldade)||str(m.meta)||str(m.submetas)).map(m=>
     '<section class="sd-meta"><h2><span class="sd-num">'+(d.metas.indexOf(m)+1)+'</span>'+esc(str(m.dificuldade)||str(m.meta))+(m.superada?' <small>superada'+(m.superada_em?" em "+fmtShort(m.superada_em):"")+'</small>':'')+'</h2>'+
-    '<dl class="sd-campos sd-dois">'+campo("Meta",m.meta)+campo("Submetas",m.submetas)+campo("Estratégias de enfrentamento",m.manutencao)+campo("Obstáculos",m.obstaculos)+'</dl></section>').join("");
+    '<dl class="sd-campos sd-dois">'+(str(m.prazo)||num(m.andamento)!=null?campo("Prazo e andamento",[str(m.prazo)?"até "+fmtDate(str(m.prazo)):"",num(m.andamento)!=null?"andamento "+num(m.andamento)+"/10":""].filter(Boolean).join(" · ")):"")+campo("Meta",m.meta)+campo("Submetas",m.submetas)+campo("Estratégias de enfrentamento",m.manutencao)+campo("Obstáculos",m.obstaculos)+'</dl></section>').join("");
   return sdDoc("sd-metas",sdHead(d,"Lista de metas")+(metas||sdVazio));
 }
 function valoresPrintHTML(){
@@ -1276,7 +1290,7 @@ function planoPrintHTML(){
     }).join("")+'</tbody></table>':'')+'</section>').join("");
   return sdDoc("sd-plano",sdHead(d,"Plano de tratamento")+(t.total?'<p class="sd-prog"><b>'+t.done+' de '+t.total+'</b> passos concluídos ('+t.pct+'%)</p>':'')+(fases||sdVazio));
 }
-const SHEETS={anamnese:anamnesePrintHTML,vida:vidaPrintHTML,metas:metasPrintHTML,valores:valoresPrintHTML,distorcoes:distorcoesPrintHTML,formulacao:formPrintHTML,conceit:conceitPrintHTML,plano:planoPrintHTML};
+const SHEETS={roda:rodaPrintHTML,ciclo:cicloPrintHTML,anamnese:anamnesePrintHTML,vida:vidaPrintHTML,metas:metasPrintHTML,valores:valoresPrintHTML,distorcoes:distorcoesPrintHTML,formulacao:formPrintHTML,conceit:conceitPrintHTML,plano:planoPrintHTML};
 // impressão pelo menu do navegador depois de abrir a escolha, ou fonte que carregou depois: mede de novo
 window.addEventListener("beforeprint",()=>{if(Array.isArray(C.printAll))fitSheets();});
 function iaPrintHTML(){
@@ -2039,7 +2053,102 @@ function humorHTML(){
   return '<p class="hint">Como ela se sentiu em cada dia: uma carinha de 1 (muito mal) a 5 (muito bem), as emoções e, se ela quiser, o que aconteceu. Compare os meses e veja os dias mais difíceis.</p>'+
     '<div class="cx-ativacao">'+(C.ctx&&C.ctx.humor?C.ctx.humor.html():"")+'</div>';
 }
-const RENDER={exercicios:exerciciosHTML,recursos:recursosHTML,modelo:modeloHTML,escalas:escalasHTML,humor:humorHTML,supervisao:supervisaoHTML,ativacao:ativacaoHTML,cartas:cartasHTML,tarefa:tarefaHTML,notas:notasHTML,prontuario:prontuarioHTML,ia:iaHTML,anamnese:anamneseHTML,vida:vidaHTML,metas:metasHTML,valores:valoresHTML,distorcoes:distorcoesHTML,conceit:conceitHTML,plano:planoHTML,formulacao:formulacaoHTML};
+/* ---------- Roda da vida: satisfação de 0 a 10 em cada área, onde ela quer chegar e as rodas de antes ----------
+   As áreas são da psicóloga (renomear, tirar, pôr até 12); as rodas guardadas usam o id da área, então renomear não
+   perde a comparação. O desenho: cada área é uma fatia que cresce do centro até a nota; a meta é um arco tracejado e a
+   roda comparada, um arco fino. */
+const RODA_AREAS=["Saúde e corpo","Família","Relacionamento amoroso","Amizades e vida social","Trabalho e estudos","Dinheiro","Lazer e diversão","Crescimento pessoal"];
+const RODA_MAX=12;
+const fmtCurta=k=>T.keyDate(k).toLocaleDateString("pt-BR",{day:"2-digit",month:"2-digit",year:"2-digit"});
+function rodaSVG(areas,cmp){
+  const W=460,H=380,cx=230,cy=190,R=120,N=Math.max(areas.length,1),passo=360/N;
+  const pt=(a,r)=>{const t=a*Math.PI/180;return [(cx+r*Math.cos(t)).toFixed(1),(cy+r*Math.sin(t)).toFixed(1)];};
+  const arco=(a0,a1,r)=>{const p0=pt(a0,r),p1=pt(a1,r);return "M"+p0.join(" ")+" A"+r+" "+r+" 0 0 1 "+p1.join(" ");};
+  const fatia=(a0,a1,r)=>"M"+cx+" "+cy+" L"+pt(a0,r).join(" ")+" A"+r+" "+r+" 0 0 1 "+pt(a1,r).join(" ")+" Z";
+  let s='<svg class="roda-svg" viewBox="0 0 '+W+' '+H+'" role="img" aria-label="Roda da vida: '+esc(areas.map(a=>str(a.nome)+" "+(num(a.nota)==null?"sem nota":num(a.nota))).join(", "))+'">';
+  [2,4,6,8,10].forEach(r=>{s+='<circle class="ring'+(r===10?" fora":"")+'" cx="'+cx+'" cy="'+cy+'" r="'+(R*r/10)+'"/>';});
+  areas.forEach((a,i)=>{const a0=-90+i*passo;s+='<line class="raio" x1="'+cx+'" y1="'+cy+'" x2="'+pt(a0,R)[0]+'" y2="'+pt(a0,R)[1]+'"/>';});
+  areas.forEach((a,i)=>{
+    const a0=-90+i*passo,a1=a0+passo,n=num(a.nota),m=num(a.meta),c=cmp?num(cmp[a.id]):null;
+    const dica=str(a.nome)+": "+(n==null?"sem nota":n)+(m!=null?", quer chegar a "+m:"")+(c!=null?", antes "+c:"");
+    if(n)s+='<path class="atual" d="'+fatia(a0,a1,R*n/10)+'"><title>'+esc(dica)+'</title></path>';
+    if(c!=null&&c>0)s+='<path class="ant" d="'+arco(a0+2,a1-2,R*c/10)+'"><title>'+esc(dica)+'</title></path>';
+    if(m!=null&&m>0)s+='<path class="meta" d="'+arco(a0+2,a1-2,R*m/10)+'"><title>'+esc(dica)+'</title></path>';
+    const am=a0+passo/2,[lx,ly]=pt(am,R+16),cosA=Math.cos(am*Math.PI/180),anc=Math.abs(cosA)<0.25?"middle":cosA>0?"start":"end";
+    const nome=str(a.nome)||"Área "+(i+1),corte=nome.length>20?nome.slice(0,19)+"…":nome;
+    s+='<text class="rot" x="'+lx+'" y="'+ly+'" text-anchor="'+anc+'" dominant-baseline="middle"><tspan>'+esc(corte)+'</tspan>'+(n!=null?'<tspan class="nota" dx="5">'+n+'</tspan>':'')+'</text>';
+  });
+  return s+'</svg>';
+}
+const rodaMedia=notas=>{const v=notas.filter(x=>x!=null);return v.length?Math.round(v.reduce((a,b)=>a+b,0)/v.length*10)/10:null;};
+function rodaHTML(){
+  const d=D(),r=d.roda,meds=r.medicoes,cmp=meds.find(x=>x.data===C.rodaCmp)||null,cn=cmp?obj(cmp.notas):null;
+  const opt=(v,vazio)=>'<option value="">'+vazio+'</option>'+[0,1,2,3,4,5,6,7,8,9,10].map(i=>'<option value="'+i+'"'+(num(v)===i?" selected":"")+'>'+i+'</option>').join("");
+  const media=rodaMedia(r.areas.map(a=>num(a.nota)));
+  const mudou=cn?r.areas.map(a=>({a,dif:num(a.nota)!=null&&num(cn[a.id])!=null?num(a.nota)-num(cn[a.id]):null})).filter(x=>x.dif):[];
+  const subiu=mudou.filter(x=>x.dif>0).map(x=>esc(str(x.a.nome))+" (+"+x.dif+")"),caiu=mudou.filter(x=>x.dif<0).map(x=>esc(str(x.a.nome))+" ("+String(x.dif).replace("-","−")+")");
+  return '<p class="hint">Para cada área, de 0 a 10: o quanto ela está satisfeita hoje. <b>Onde quer chegar</b> ajuda a escolher por onde começar (as maiores distâncias). Guarde a roda de hoje para comparar nas próximas. As áreas são suas: renomeie, tire ou acrescente. Imprimir em branco serve para ela preencher à mão.</p>'+
+    '<div class="roda-wrap"><div class="panel roda-graf">'+rodaSVG(r.areas,cn)+
+      '<div class="cx-legend roda-leg"><span><i class="atual"></i>Hoje</span><span><i class="meta"></i>Onde quer chegar</span>'+(cmp?'<span><i class="ant"></i>Roda de '+fmtCurta(cmp.data)+'</span>':'')+'</div>'+
+      '<p class="roda-media">'+(media!=null?'Média de hoje: <b>'+String(media).replace(".",",")+'</b>'+(cmp&&rodaMedia(Object.values(cn).map(num))!=null?' · em '+fmtCurta(cmp.data)+': '+String(rodaMedia(Object.values(cn).map(num))).replace(".",","):''):'Ainda sem notas.')+'</p>'+
+      (subiu.length||caiu.length?'<p class="hint">'+(subiu.length?'Subiu: '+subiu.join(", ")+'. ':'')+(caiu.length?'Caiu: '+caiu.join(", ")+'.':'')+'</p>':'')+
+      '<div class="btns cx-noprint"><button class="btn cx-small" data-cx="roda-snap">Guardar a roda de hoje</button>'+
+        (meds.length?'<label class="cx-inline">Comparar com <select data-cxroda>'+'<option value="">nenhuma</option>'+meds.slice().reverse().map(m=>'<option value="'+esc(m.data)+'"'+(cmp&&cmp.data===m.data?" selected":"")+'>'+fmtCurta(m.data)+'</option>').join("")+'</select></label>':'')+'</div></div>'+
+    '<div class="panel roda-areas"><ul class="roda-lista">'+r.areas.map((a,i)=>{const p="roda.areas."+i;
+      return '<li><div class="roda-l1">'+inp(p+".nome","text","Nome da área",' maxlength="40" aria-label="Nome da área"')+
+        '<label class="cx-inline">Hoje <select data-cp="'+p+'.nota" data-num aria-label="Nota de hoje em '+esc(str(a.nome))+'">'+opt(a.nota,"—")+'</select></label>'+
+        '<label class="cx-inline">Quer chegar a <select data-cp="'+p+'.meta" data-num aria-label="Onde quer chegar em '+esc(str(a.nome))+'">'+opt(a.meta,"—")+'</select></label>'+delBtn(p,"Tirar a área")+'</div>'+
+        ta(p+".texto","O que pesa nessa nota? (opcional)",1)+'</li>';}).join("")+'</ul>'+
+      (r.areas.length<RODA_MAX?'<div class="btns cx-noprint"><button class="btn ghost cx-small" data-cx="roda-add">+ Área</button></div>':'')+'</div></div>'+
+    (meds.length?'<div class="panel"><h3>Rodas guardadas</h3><table class="roda-meds"><thead><tr><th>Data</th>'+r.areas.map(a=>'<th>'+esc(str(a.nome))+'</th>').join("")+'<th>Média</th></tr></thead><tbody>'+
+      meds.slice().reverse().map(m=>{const n=obj(m.notas);return '<tr><td>'+fmtCurta(m.data)+'</td>'+r.areas.map(a=>'<td>'+(num(n[a.id])==null?"—":num(n[a.id]))+'</td>').join("")+'<td><b>'+(rodaMedia(Object.values(n).map(num))==null?"—":String(rodaMedia(Object.values(n).map(num))).replace(".",","))+'</b></td></tr>';}).join("")+'</tbody></table></div>':'');
+}
+function rodaPrintHTML(){
+  const d=D(),r=d.roda;
+  return sdDoc("sd-roda",sdHead(d,"Roda da vida")+
+    '<p class="sd-instr">Para cada área, dê uma nota de 0 (nada satisfeita) a 10 (totalmente satisfeita) e pinte a fatia do centro até a nota. Depois, marque onde gostaria de chegar.</p>'+
+    '<div class="sd-roda-graf">'+rodaSVG(r.areas,null)+'</div>'+
+    '<table class="sd-tab"><thead><tr><th>Área</th><th style="width:20mm">Hoje</th><th style="width:30mm">Onde quer chegar</th><th>O que pesa nessa nota</th></tr></thead><tbody>'+
+      r.areas.map(a=>'<tr><td><b>'+esc(str(a.nome))+'</b></td><td class="sd-c">'+(num(a.nota)==null?"":num(a.nota))+'</td><td class="sd-c">'+(num(a.meta)==null?"":num(a.meta))+'</td><td class="sd-pre">'+esc(str(a.texto))+'</td></tr>').join("")+'</tbody></table>');
+}
+
+/* ---------- Ciclo de manutenção: o que mantém o problema, num ciclo, e onde quebrá-lo ---------- */
+const CICLO_CAMPOS=[["gatilho","Gatilho","Situação, lugar, pessoa ou sensação que dispara"],["pensamentos","Pensamentos","O que passa pela cabeça: previsões, regras, crenças"],
+  ["emocoes","Emoções e corpo","O que sente, com que intensidade, e o que o corpo faz"],["comportamentos","Comportamentos","Evitação, fuga, comportamentos de segurança, checagens"],
+  ["consequencias","Consequências","Alívio na hora; o que piora, se confirma ou se perde depois"]];
+// posição de cada caixa (centro, em unidades do viewBox 160 × 100): em volta de uma elipse, no sentido do relógio
+const CI_ANG=[-90,-18,54,126,198],CI_RX=55,CI_RY=33;
+const ciPt=a=>{const t=a*Math.PI/180;return [80+CI_RX*Math.cos(t),50+CI_RY*Math.sin(t)];};
+function cicloDiagrama(it,p){
+  const setas=CI_ANG.map((a,i)=>{const b=i<4?CI_ANG[i+1]:CI_ANG[0]+360,[x0,y0]=ciPt(a+25),[x1,y1]=ciPt(b-25);
+    return '<path d="M'+x0.toFixed(1)+' '+y0.toFixed(1)+' A'+CI_RX+' '+CI_RY+' 0 0 1 '+x1.toFixed(1)+' '+y1.toFixed(1)+'"/>';}).join("");
+  const caixa=(c,i)=>{const [x,y]=ciPt(CI_ANG[i]),w=42,h=22;
+    return '<div class="ci-caixa ci-'+c[0]+'" style="left:'+((x-w/2)/1.6)+'%;top:'+(y-h/2)+'%;width:'+(w/1.6)+'%;height:'+h+'%"><span class="mc-rot">'+esc(c[1])+'</span>'+
+      '<span class="mc-txt" data-mc-view="'+p+'.'+c[0]+'">'+esc(str(it[c[0]]))+'</span></div>';};
+  return '<div class="ci-diag" role="img" aria-label="Ciclo de manutenção: '+esc(CICLO_CAMPOS.map(c=>c[1]+": "+(str(it[c[0]])||"vazio")).join("; "))+'">'+
+      '<svg class="ci-setas" viewBox="0 0 160 100" preserveAspectRatio="none" aria-hidden="true"><defs><marker id="ci-ponta" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L8 4L0 8z" fill="currentColor"/></marker></defs>'+setas+'</svg>'+
+      '<span class="ci-centro">mantém o problema</span>'+CICLO_CAMPOS.map(caixa).join("")+'</div>'+
+    '<ol class="mc-pilha ci-pilha" aria-hidden="true">'+CICLO_CAMPOS.map(c=>'<li><span class="mc-rot">'+esc(c[1])+'</span><span class="mc-txt" data-mc-view="'+p+'.'+c[0]+'">'+esc(str(it[c[0]]))+'</span></li>').join("")+
+      '<li class="mc-volta">↺ As consequências voltam a alimentar o gatilho e o ciclo recomeça.</li></ol>';
+}
+function cicloHTML(){
+  const d=D(),its=d.ciclo.itens.map((x,i)=>({x,i})).reverse();
+  return '<p class="hint">O que mantém o problema, num ciclo: o gatilho dispara pensamentos, que trazem emoções e reações do corpo, que levam a comportamentos (evitar, fugir, se proteger); o alívio na hora confirma o medo e o ciclo volta. Preencha com ela e marquem onde dá para quebrar o ciclo.</p>'+
+    '<div class="btns cx-noprint"><button class="btn" data-cx="ciclo-novo">+ Novo ciclo</button></div>'+
+    its.map(({x,i})=>{const p="ciclo.itens."+i;
+      return '<div class="panel cx-sessao ci" id="ci-'+esc(x.id)+'"><div class="cx-meta-head">'+inp(p+".titulo","text","Nome do ciclo (ex.: medo de falar em público)",' maxlength="80" class="cx-grow" aria-label="Nome do ciclo"')+
+        inp(p+".data","date","",' aria-label="Data" style="width:auto"')+delBtn(p,"Apagar ciclo")+'</div>'+cicloDiagrama(x,p)+
+        '<div class="mc-campos">'+CICLO_CAMPOS.map(([k,l,h])=>field(l,ta(p+"."+k,h,2))).join("")+'</div>'+
+        field("Como quebrar o ciclo",ta(p+".quebrar","Em que ponto dá para interromper, e o que fazer diferente",2),"ci-quebrar")+'</div>';
+    }).join("")+(its.length?'':'<div class="panel"><p class="hint">Nenhum ciclo ainda.</p></div>');
+}
+function cicloPrintHTML(){
+  const d=D(),its=d.ciclo.itens.length?d.ciclo.itens:[{}];
+  return sdDoc("sd-ciclo",sdHead(d,"Ciclo de manutenção")+its.map((x,i)=>'<section class="sd-grupo"><h2>'+esc(str(x.titulo)||"Ciclo"+(its.length>1?" "+(i+1):""))+(x.data?' <small>'+fmtDate(x.data)+'</small>':'')+'</h2>'+
+    cicloDiagrama(x,"print."+i)+'<dl class="sd-campos"><div class="sd-largo"><dt>Como quebrar o ciclo</dt><dd>'+(str(x.quebrar)?esc(str(x.quebrar)):"&nbsp;")+'</dd></div></dl></section>').join(""));
+}
+
+const RENDER={roda:rodaHTML,ciclo:cicloHTML,exercicios:exerciciosHTML,recursos:recursosHTML,modelo:modeloHTML,escalas:escalasHTML,humor:humorHTML,supervisao:supervisaoHTML,ativacao:ativacaoHTML,cartas:cartasHTML,tarefa:tarefaHTML,notas:notasHTML,prontuario:prontuarioHTML,ia:iaHTML,anamnese:anamneseHTML,vida:vidaHTML,metas:metasHTML,valores:valoresHTML,distorcoes:distorcoesHTML,conceit:conceitHTML,plano:planoHTML,formulacao:formulacaoHTML};
 
 function navHTML(list){
   const d=D(),pend=ntPorAba(d);
@@ -2057,6 +2166,8 @@ function temConteudo(d,k){
   if(k==="humor")return !!cfg.humor||!!(C.ctx&&C.ctx.humor&&C.ctx.humor.progress());
   if(k==="escalas")return arr(cfg.escalas).length>0||!!(C.esc[C.pid]&&C.esc[C.pid].rows&&C.esc[C.pid].rows.length);
   if(k==="modelo")return d.modelo.itens.length>0;
+  if(k==="roda")return d.roda.medicoes.length>0||d.roda.areas.some(a=>num(a.nota)!=null||num(a.meta)!=null||str(a.texto));
+  if(k==="ciclo")return d.ciclo.itens.length>0;
   if(k==="exercicios")return exLiberados().length>0||matLiberados().length>0;
   if(k==="tarefa")return !!str(d.tarefa.titulo)||d.tarefa.degraus.some(x=>str(x.texto));
   if(k==="vida")return !!str(d.vida.historia)||FASES_VIDA.some(([f])=>d.vida[f].length);
@@ -2415,7 +2526,7 @@ document.addEventListener("input",e=>{
   setPath(D(),t.dataset.cp,t.value);if(t.dataset.cp==="ia.resposta")D().ia.data=T.todayKey();grow(t);schedule();updateNav();
   const mm=/^metas\.(\d+)\.(meta|dificuldade)$/.exec(t.dataset.cp);if(mm)plSincMeta(D(),D().metas[+mm[1]]);
   if(t.dataset.cp.startsWith("tarefa."))tgRedraw();
-  if(t.dataset.cp.startsWith("modelo.itens."))document.querySelectorAll('[data-mc-view="'+t.dataset.cp+'"]').forEach(el=>{el.textContent=t.value;});
+  if(t.dataset.cp.startsWith("modelo.itens.")||t.dataset.cp.startsWith("ciclo.itens."))document.querySelectorAll('[data-mc-view="'+t.dataset.cp+'"]').forEach(el=>{el.textContent=t.value;});
 });
 /* arrastar para mudar a ordem: segura o pegador e arrasta (mouse ou dedo); no teclado, setas para cima e para baixo */
 const ARR={g:null};
@@ -2483,6 +2594,7 @@ document.addEventListener("change",e=>{
   }
   if(t.dataset.cxcartaapp!=null){C.cartasAppSel=new Set([...document.querySelectorAll("#case-root [data-cxcartaapp]")].filter(x=>x.checked).map(x=>x.dataset.cxcartaapp));return;}
   if(t.dataset.cxcmp!=null){C.cmpIdx=Number(t.value)||0;render();return;}
+  if(t.dataset.cxroda!=null){C.rodaCmp=t.value||null;render();return;}
   if(t.dataset.cxhyp!=null){C.iaHyp=t.checked;C.iaDraft=null;render();return;}
   if(!t.dataset.cp||(t.tagName!=="SELECT"&&t.type!=="date"))return;
   setPath(D(),t.dataset.cp,t.dataset.num!=null?num(t.value):t.value);schedule();render();
@@ -2550,6 +2662,16 @@ document.addEventListener("click",async e=>{
     return;
   }
   if(act==="ex-ver"){C.exVer=C.exVer===arg?null:arg;render();return;}
+  if(act==="ciclo-novo"){d.ciclo.itens.push({id:uid("ci"),data:T.todayKey(),titulo:""});schedule();render();focusLast('[data-cp^="ciclo.itens."][data-cp$=".titulo"]');return;}
+  if(act==="roda-add"){if(d.roda.areas.length>=RODA_MAX)return;d.roda.areas.push({id:uid("ra"),nome:"",nota:null,meta:null,texto:""});schedule();render();focusLast('[data-cp^="roda.areas."][data-cp$=".nome"]');return;}
+  if(act==="roda-snap"){
+    const notas={};d.roda.areas.forEach(a=>{if(num(a.nota)!=null)notas[a.id]=num(a.nota);});
+    if(!Object.keys(notas).length){T.toast("Dê pelo menos uma nota antes de guardar a roda.");return;}
+    const hoje=T.todayKey(),i=d.roda.medicoes.findIndex(x=>x.data===hoje),m={data:hoje,notas};
+    if(i>=0)d.roda.medicoes[i]=m;else d.roda.medicoes.push(m);
+    d.roda.medicoes.sort((a,b)=>a.data<b.data?-1:1);
+    schedule();render();T.toast(i>=0?"Roda de hoje atualizada.":"Roda guardada. Nas próximas, dá para comparar com esta.");return;
+  }
   if(act==="mc-novo"){d.modelo.itens.push({id:uid("mc"),data:T.todayKey(),titulo:"",situacao:"",pensamento:"",emocao:"",comportamento:""});schedule();render();focusLast('[data-cp^="modelo.itens."][data-cp$=".titulo"]');return;}
   if(act==="es-recarregar"){delete C.esc[C.pid];render();return;}
   if(act==="es-pedir"||act==="es-tirar"){

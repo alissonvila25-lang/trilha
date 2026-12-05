@@ -201,6 +201,12 @@ alternativa/backup; não é o endereço usado no dia a dia.
   enviar). O link mostra um tema por vez ("Parte 2 de 6", barra, Voltar/Continuar; abre em "Continuar de onde parei");
   "marcar várias" chega como "a; b". Na ficha, as perguntas do modelo, mais qualquer pergunta que já tenha resposta
   (escondida ou tirada depois): nada some. Sem mudança no banco.
+- **Recursos novos da ficha** (ideias da Beatriz, versões próprias): **Roda da vida** (áreas sugeridas que ela renomeia,
+  tira ou acrescenta até 12; nota de 0 a 10 e "quer chegar a"; roda em fatias com a meta tracejada; *Guardar a roda de
+  hoje* e *Comparar com* uma roda anterior, dizendo o que subiu e caiu; folha para imprimir, que serve em branco) e
+  **Ciclo de manutenção** (gatilho → pensamentos → emoções e corpo → comportamentos → consequências, em volta de uma
+  elipse, mais *Como quebrar o ciclo*; vários ciclos por paciente; folha para imprimir). As **Metas (LDM)** ganharam prazo
+  e andamento de 0 a 10 (com barra), também na impressão e no resumo para a IA.
 - **Olhinho**: esconde também o valor a receber em *Pede sua atenção* (Hoje) e os valores do balão do gráfico do ano.
 - **Ícone da aba do painel**: a marca do menu (quadrado com a barrinha), na cor da paleta escolhida (icons/marca.svg de reserva).
 - **Pacientes** (etapa 2a): a lista (busca pelo nome, sem acento; filtro Todas/Semanais/Quinzenais/
