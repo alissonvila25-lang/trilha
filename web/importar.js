@@ -326,7 +326,34 @@ async function pdfText(buf){
       pags.push(limpa(t));pg.cleanup();
     }
   }finally{pdf.destroy();}
-  return pags.filter(Boolean).join("\n\n");
+  return juntaPaginas(pags);
+}
+/* Cabeçalho e rodapé que se repetem em toda página (nome, CRP, "Emitida em", o número da página) entravam no meio do
+   texto da sessão. Tira as linhas do começo e do fim de cada página que aparecem IGUAIS em boa parte das páginas, e o
+   número da página sozinho na linha ("11", "Página 3 de 50"). Títulos de sessão mudam de data e nunca são iguais, então
+   ficam. Junta também a frase que continua na página seguinte. */
+function juntaPaginas(pags){
+  pags=pags.filter(Boolean);
+  const ls=pags.map(p=>p.split("\n")),chave=l=>l.trim().toLowerCase().replace(/\s+/g," ");
+  if(pags.length>=3){
+    const cont=new Map();
+    ls.forEach(p=>new Set(p.map(chave).filter(Boolean)).forEach(k=>cont.set(k,(cont.get(k)||0)+1)));
+    const min=Math.max(3,Math.ceil(pags.length*0.4));
+    const rep=l=>{const k=chave(l);return !k||(cont.get(k)||0)>=min||/^(p[aá]g(ina)?\.?\s*)?\d{1,4}(\s*(de|\/)\s*\d{1,4})?$/.test(k);};
+    ls.forEach((p,i)=>{
+      let a=0,b=p.length;
+      while(a<b&&rep(p[a]))a++;
+      while(b>a&&rep(p[b-1]))b--;
+      ls[i]=p.slice(a,b);
+    });
+  }
+  let out="";
+  ls.map(p=>p.join("\n").trim()).filter(Boolean).forEach(p=>{
+    if(!out){out=p;return;}
+    // a página anterior parou no meio da frase e esta começa com minúscula: é a mesma frase
+    out+=(/[\p{L},;-]$/u.test(out)&&/^\p{Ll}/u.test(p)?" ":"\n\n")+p;
+  });
+  return out;
 }
 // devolve o texto do arquivo; os erros têm um código em message (case.js mostra o aviso certo)
 async function lerDocumento(file){
@@ -344,5 +371,5 @@ async function lerDocumento(file){
   return t;
 }
 
-window.TrilhaImport={loadXLSX,parse,counts,lerDocumento};
+window.TrilhaImport={loadXLSX,parse,counts,lerDocumento,_juntaPaginas:juntaPaginas};
 })();

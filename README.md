@@ -53,8 +53,9 @@ web/                  site estático (o que vai para a Vercel; Root Directory do
   supabase/functions/material-paciente  Material da Biblioteca no app da paciente: confere o código do link (função
                            patient_material, só para a chave de serviço) e devolve um link do Storage que vale 10 minutos;
                            publicar com verify_jwt desligado
-  fin-importar.js          Financeiro > Importar planilha: qualquer modelo (xlsx/ods/csv); ela escolhe as colunas, confere e importa,
-                           sem duplicar o que já está lançado; desfazer a última importação
+  fin-importar.js          Financeiro > Importar planilha: qualquer modelo (xlsx/ods/numbers/csv), com ou sem cabeçalho, em linhas
+                           ou em grade; reconhece as colunas pelo título e pelo conteúdo, confere e importa, sem duplicar o
+                           que já está lançado; diz o que ficou de fora (aba, linha, motivo); desfazer a última importação
 ```
 
 ## Configuração (uma vez)
@@ -158,6 +159,36 @@ alternativa/backup; não é o endereço usado no dia a dia.
   aceita datas com hora ("05/03/2025 14:00"), com o dia da semana na frente e por extenso ("5 de março de 2025"); quando
   nada é reconhecido, mostra exemplos das datas e valores que não entendeu; depois de importar, abre a Análise do ano do
   período importado e avisa de que mês a que mês entrou.
+- **Importar planilha, qualquer layout** (ideias da Beatriz, dez/2026):
+  - *Colunas*: cada aba acha o seu cabeçalho (ou vive sem ele) e sugere as colunas pelo título conferido pelo conteúdo;
+    sem título que ajude, só pelo conteúdo ("Quem", "Quanto", "Pago em" funcionam). Embaixo de cada escolha aparece o que
+    a coluna tem ("✓ 48 datas", "Só 0 de 8 parecem datas (tem “Ana”). Será que é outra coluna?"). Campo novo: *Tipo*
+    (entrada/saída).
+  - *Formatos*: datas com "14h", "qua, 05/03 às 14h30", 2025/03/05, 20250305, americana quando não tem dúvida, por
+    extenso; valores com R$, milhar, ponto ou vírgula, parênteses, palavras ("150 pix"). "2x 150" não vira valor:
+    vai para a lista do que ficou de fora.
+  - *Situação*: sim/não, FALSO, ✓/✗, forma de pagamento (pix = pago) e coluna com a data em que pagou (pago_em = essa
+    data; em branco = a receber).
+  - *Estrutura*: título de mês acima do cabeçalho ou no meio das linhas ("MARÇO 2025") vale para as linhas de baixo;
+    célula mesclada em várias linhas e data em branco usam a data de cima (e a tela avisa).
+  - *Grade*: pacientes nas linhas e datas ou meses nas colunas (ou pacientes nas colunas e datas nas linhas). Cada
+    célula com valor vira uma receita; "x" ou um número pequeno (1 a 8 = quantas sessões) usa o valor da sessão (de
+    uma coluna "Valor da sessão" ou do campo que aparece); "F"/"falta" fica de fora.
+  - *Abas*: "Resumo", "Gráfico" e as ocultas vêm desmarcadas (não duplicam totais); a conferência diz quanto saiu de cada
+    aba e por que uma não deu nada.
+  - *Nomes*: só liga à paciente quando o nome bate de verdade (nome completo, ou nome e sobrenome). Só o primeiro nome
+    ou um sobrenome diferente entra **como está escrito** (pode ser quem não é mais paciente), com a sugestão ao lado e
+    *Usar as sugestões*; ligado à mão, o que estava escrito fica na descrição quando não é o nome dela. Importar de novo
+    não duplica nem o que entrou sem paciente.
+  - *Avisos*: arquivo que não é planilha (PDF, Word, imagem) diz o que fazer; planilha com senha, corrompida ou vazia
+    também; quando nada sai, a tela lista por quê (por aba) e oferece *Baixar um modelo de planilha* (Data; Paciente;
+    Valor; Pago).
+- **Prontuário importado**: o PDF perde as linhas que se repetem iguais no começo/fim de toda página (nome, CRP,
+  "Emitida em", número da página), e a frase cortada pela página volta a ficar inteira. Nota de sessão e sessão do
+  prontuário importadas de arquivos separados, no mesmo dia, são ligadas (não aparecem mais como "sem prontuário"). A
+  sessão criada a partir da nota pega a hora do título ("Sessão 04/08 (14h)" → 14:00).
+- **Olhinho**: esconde também o valor a receber em *Pede sua atenção* (Hoje) e os valores do balão do gráfico do ano.
+- **Ícone da aba do painel**: a marca do menu (quadrado com a barrinha), na cor da paleta escolhida (icons/marca.svg de reserva).
 - **Pacientes** (etapa 2a): a lista (busca pelo nome, sem acento; filtro Todas/Semanais/Quinzenais/
   Arquivadas; cada linha com o horário fixo da Agenda). *Nova paciente* fica no topo da lista. A ficha abre com o nome
   grande e o horário, as abas *Ficha* e *Link, app e cadastro* (editar, arquivar, excluir, link) e as partes numa coluna à

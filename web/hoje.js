@@ -134,7 +134,7 @@ function pendHTML(){
   return '<section class="bloco" aria-label="Pede sua atenção"><div class="bloco-cab"><h3>Pede sua atenção</h3>'+(ps.length?'<span class="cont num">'+ps.length+'</span>':'')+'</div>'+
     (ps.length?'<ul class="lista-simples">'+ps.map(x=>{const p=x.id?pac(x.id):null;
       return '<li><button '+(x.fin?'data-act="fin"':'data-act="abrir" data-arg="'+esc(x.id)+'" data-sec="'+x.sec+'"')+'><span class="pend-ic '+(x.cls||x.ic)+'">'+icon(x.ic,17)+'</span>'+
-        '<span class="ls-txt"><b>'+esc(x.txt)+'</b><span'+(p?' data-pv':'')+'>'+esc(p?p.name:x.sub||"Financeiro")+'</span></span>'+icon("seta",16)+'</button></li>';}).join("")+'</ul>'
+        '<span class="ls-txt"><b>'+esc(x.txt)+'</b><span'+(p||x.fin?' data-pv':'')+'>'+esc(p?p.name:x.sub||"Financeiro")+'</span></span>'+icon("seta",16)+'</button></li>';}).join("")+'</ul>'
       :'<p class="muted" style="margin:0">Nada esperando por você. Escalas e exercícios que chegarem pelo app, anamneses enviadas e o que falta receber aparecem aqui.</p>')+'</section>';
 }
 function anivHTML(){

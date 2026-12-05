@@ -79,7 +79,22 @@
 .fimp-previa{overflow-x:auto}
 .fimp-previa table{width:100%;border-collapse:collapse;font-size:14px}
 .fimp-previa th,.fimp-previa td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
-.fimp-previa td:nth-child(3){white-space:normal;min-width:140px}
+.fimp-previa td:nth-child(3),.fimp-previa td:nth-child(4){white-space:normal;min-width:120px}
+/* embaixo de cada coluna: o que ela tem ("48 datas", "só 2 de 40 parecem valores") */
+.fimp-st{display:block;font-size:12.5px;font-weight:400;line-height:1.35;color:var(--muted);margin-top:2px}
+.fimp-st.ok{color:var(--ink)}
+.fimp-st.alerta{color:var(--ink);background:var(--coral-soft);border-radius:6px;padding:3px 7px}
+.fimp-grade{border:1px solid var(--line);border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:6px;font-size:14px}
+.fimp-grade p{margin:0}
+.fimp-nomes li.feito{opacity:.75}
+.fimp-res{margin:0;padding-left:18px;font-size:14px}
+.fimp-ruim{color:var(--high)}
+.fimp-fora ul{margin:4px 0 6px;padding-left:18px;font-size:14px}
+.fimp-fora summary{cursor:pointer;font-size:13.5px;color:var(--muted)}
+.fimp-linhas{border-collapse:collapse;font-size:13px;margin-top:6px}
+.fimp-linhas td{padding:4px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+.fimp-linhas td:first-child{white-space:nowrap;color:var(--muted)}
+div.fimp-aviso p{margin:0 0 6px}div.fimp-aviso ul{margin:0 0 8px;padding-left:18px}div.fimp-aviso .btn{margin-top:2px}
 @media (max-width:520px){.fimp-nomes li{grid-template-columns:1fr}}
 
 /* pacotes: quem precisa de um pacote novo; nos Valores, quantas sessões vêm no pacote */

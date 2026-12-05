@@ -277,7 +277,16 @@ function setFundo(f){
   try{localStorage.setItem(FUNDO_KEY,f);}catch(_){}
   marcarFundo();
 }
+// o ícone da aba é a marca do menu, na cor da paleta escolhida
+function iconeDaAba(){
+  const f=document.getElementById("fav");if(!f)return;
+  const pr=document.createElement("span");pr.style.cssText="position:absolute;visibility:hidden;color:var(--accent);background:var(--accent-ink)";document.body.appendChild(pr);
+  const cs=getComputedStyle(pr),a=cs.color,b=cs.backgroundColor;pr.remove();
+  if(!a||!b||b==="rgba(0, 0, 0, 0)")return;
+  f.href="data:image/svg+xml,"+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 22 22"><rect width="22" height="22" rx="7" fill="'+a+'"/><rect x="11" y="6" width="5" height="10" rx="2" fill="'+b+'" fill-opacity=".9"/></svg>');
+}
 function marcarFundo(){
+  iconeDaAba();
   const e=fundoEscuro(),l=e?"Usar fundo claro":"Usar fundo escuro";
   const b=document.getElementById("fundo-toggle");if(b){b.innerHTML=icon(e?"sol":"lua");b.title=l;b.setAttribute("aria-label",l);}
   document.querySelectorAll('[data-painel="fundo"]').forEach(x=>{x.innerHTML=icon(e?"sol":"lua");x.title=l;x.setAttribute("aria-label",l);});
@@ -834,7 +843,7 @@ document.addEventListener("click",async e=>{
   }
   if(ds.act==="tema"){
     const id=T.temaValido(ds.arg);if(id===S.tema||S.busy)return;
-    S.tema=T.aplicarTema(id);S.busy=true;render();
+    S.tema=T.aplicarTema(id);iconeDaAba();S.busy=true;render();
     const falhas=await salvarTema(id);S.busy=false;render();
     T.toast(falhas?"Mudei aqui, mas não consegui salvar em tudo. Confira a internet e escolha de novo."
       :"Paleta "+T.TEMAS[id].nome+" aplicada"+(S.patients.length?". O app das pacientes muda na próxima vez que abrirem.":"."));

@@ -319,7 +319,7 @@ document.addEventListener("mousemove",e=>{
   const alvo=e.target.closest&&e.target.closest("[data-fin-mes]");
   if(!alvo||document.documentElement.classList.contains("privado")||!F.anoDados){tip.hidden=true;return;}
   const i=Number(alvo.dataset.finMes),m=anoContas().meses[i],box=tip.parentElement.getBoundingClientRect();
-  tip.innerHTML='<b>'+new Date(F.anoRel,i,1).toLocaleDateString("pt-BR",{month:"long"})+'</b><br>Recebido: '+brl(m.rec)+'<br>A receber: '+brl(m.pend)+'<br>Despesas: '+brl(m.desp);
+  tip.innerHTML='<b>'+new Date(F.anoRel,i,1).toLocaleDateString("pt-BR",{month:"long"})+'</b><br>Recebido: <span data-pv>'+brl(m.rec)+'</span><br>A receber: <span data-pv>'+brl(m.pend)+'</span><br>Despesas: <span data-pv>'+brl(m.desp)+'</span>';
   tip.hidden=false;
   const x=e.clientX-box.left,w=tip.offsetWidth;
   tip.style.left=Math.max(0,Math.min(box.width-w,x+12))+"px";tip.style.top=Math.max(0,e.clientY-box.top-tip.offsetHeight-8)+"px";

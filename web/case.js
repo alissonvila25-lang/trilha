@@ -169,6 +169,14 @@ function normalize(raw){
     }
     delete s.notas;
   });
+  // prontuário e anotações importados separados (dois arquivos): a sessão do prontuário sem nota ligada e a nota sem
+  // sessão no MESMO dia são a mesma sessão. Liga as duas, para não dizer que a nota "não tem prontuário"
+  const ligadas=new Set(b.prontuario.sessoes.map(s=>s.nota_id).filter(id=>id&&b.notas.itens.some(n=>n.id===id)));
+  const porDia=(xs,f)=>{const m=new Map();xs.forEach(x=>{const k=str(f(x));if(k)m.set(k,(m.get(k)||[]).concat(x));});return m;};
+  const sessDia=porDia(b.prontuario.sessoes.filter(s=>!ligadas.has(s.nota_id)&&str(s.evolucao)),s=>s.data);
+  porDia(b.notas.itens.filter(n=>!ligadas.has(n.id)&&str(n.texto)&&!b.prontuario.sessoes.some(s=>s.nota_id===n.id)),n=>n.data).forEach((ns,dia)=>{
+    const ss=sessDia.get(dia);if(ns.length===1&&ss&&ss.length===1)ss[0].nota_id=ns[0].id;
+  });
   return b;
 }
 function setPath(o,path,v){
@@ -1109,7 +1117,7 @@ function prJob(d,s,ok){
 const ntPrSessao=(d,n)=>d.prontuario.sessoes.find(s=>s.nota_id===n.id)||null;
 async function ntProntuario(d,n,ok,quiet){
   let s=ntPrSessao(d,n);
-  if(!s){s={id:uid("s"),data:n.data||T.todayKey(),hora:"",evolucao:"",nota_id:n.id};d.prontuario.sessoes.push(s);schedule();}
+  if(!s){s={id:uid("s"),data:n.data||T.todayKey(),hora:prHora(n.rotulo)||prHora(str(n.texto).split(/\n/)[0]),evolucao:"",nota_id:n.id};d.prontuario.sessoes.push(s);schedule();}
   const job=prJob(d,s,ok||"Prontuário desta sessão escrito na aba Prontuário. Revise antes de considerar final.");job.quiet=!!quiet;
   await runIA(job);return job;
 }
